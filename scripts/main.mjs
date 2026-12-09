@@ -105,5 +105,55 @@ export function decorate(app, html) {
   palette.style.setProperty("--gscl-columns", String(columns));
   palette.style.setProperty("--gscl-rows", String(rows));
   palette.classList.add("gscl");
+  palette.dataset.gsclColumns = String(columns);
+  palette.dataset.gsclCount = String(ordered.length);
+  fit(palette);
+  new MutationObserver(() => { if ( palette.classList.contains("active") ) fit(palette); })
+    .observe(palette, { attributes: true, attributeFilter: ["class"] });
   return true;
 }
+
+const MARGIN = 8;
+
+/**
+ * Keep the labelled palette inside the window. Bigger icons (e.g. Token HUD Scaler) and long condition lists can
+ * make it taller than the space around the token: first add columns (up to 4), then nudge it up or down.
+ * @param {HTMLElement} palette
+ */
+export function fit(palette) {
+  if ( !palette?.isConnected || !palette.classList.contains("gscl") ) return;
+  palette.style.removeProperty("margin-top");
+  const count = Number(palette.dataset.gsclCount) || 1;
+  const available = window.innerHeight - (2 * MARGIN);
+  let columns = Number(palette.dataset.gsclColumns) || 2;
+  const base = gridShape(count, columns);
+  palette.style.setProperty("--gscl-columns", String(base.columns));
+  palette.style.setProperty("--gscl-rows", String(base.rows));
+  let rect = palette.getBoundingClientRect();
+  while ( (rect.height > available) && (columns < 4) && (columns < count) ) {
+    columns += 1;
+    const shape = gridShape(count, columns);
+    palette.style.setProperty("--gscl-columns", String(shape.columns));
+    palette.style.setProperty("--gscl-rows", String(shape.rows));
+    rect = palette.getBoundingClientRect();
+  }
+  if ( !rect.height ) return;
+  let shift = 0;
+  if ( rect.top < MARGIN ) shift = MARGIN - rect.top;
+  else if ( rect.bottom > (window.innerHeight - MARGIN) ) {
+    shift = Math.max((window.innerHeight - MARGIN) - rect.bottom, MARGIN - rect.top);
+  }
+  if ( !shift ) return;
+  // The HUD may be scaled (canvas zoom, Token HUD Scaler): convert screen pixels to the palette's own pixels.
+  const scale = (palette.offsetHeight > 0) ? (rect.height / palette.offsetHeight) : 1;
+  const current = parseFloat(getComputedStyle(palette).marginTop) || 0;
+  palette.style.marginTop = `${current + (shift / (scale || 1))}px`;
+}
+
+/** Re-fit an open palette when the view moves or the window is resized. */
+const refit = () => {
+  const palette = canvas?.tokens?.hud?.element?.querySelector?.(".palette.status-effects.gscl.active");
+  if ( palette ) requestAnimationFrame(() => fit(palette));
+};
+Hooks.on("canvasPan", refit);
+window.addEventListener("resize", refit);

@@ -293,6 +293,20 @@ try {
     check("with Token HUD Scaler, zoomed out: the labelled panel is readable and on screen", pzoom?.labelled && pzoom.inView && pzoom.iconSize >= 30,
       JSON.stringify({ rect: pzoom?.rect, icon: pzoom?.iconSize }));
     await page.screenshot({ path: join(SHOTS, "6-scaler-zoomed-out.png") });
+    // A short window (a laptop): the panel adds columns rather than running off the screen.
+    await page.setViewportSize({ width: 1600, height: 650 });
+    await page.waitForTimeout(500);
+    await page.evaluate(() => cl.open());
+    const pshort = await page.evaluate(() => cl.palette());
+    check("with Token HUD Scaler in a short window: the panel adds columns and stays on screen", pshort?.labelled && pshort.inView && pshort.cols > 2,
+      JSON.stringify({ rect: pshort?.rect, cols: pshort?.cols }));
+    await page.screenshot({ path: join(SHOTS, "7-scaler-short-window.png") });
+    await page.click(`${row("blinded")} .gscl-name`);
+    await page.evaluate(() => cl.settle());
+    const bs = await page.evaluate(() => ({ s: cl.statuses(), p: cl.palette() }));
+    check("in the short window the top row is clickable and the panel stays on screen after re-render", bs.s.includes("blinded") && bs.p?.inView,
+      JSON.stringify({ s: bs.s, rect: bs.p?.rect }));
+    await page.setViewportSize({ width: 1600, height: 1000 });
     await setModules(false);
   } else console.log(`SKIP  Token HUD Scaler checks (no ${SCALER} folder next to the live-test folder)`);
 

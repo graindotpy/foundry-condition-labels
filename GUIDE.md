@@ -30,5 +30,5 @@ It works alongside Illandril's Token HUD Scaler: if you use that module's bigger
 These are personal settings: each person (GM and players) can choose their own in **Configure Settings**.
 
 - **Show condition names** (on): turn off to go back to Foundry's plain icon grid.
-- **Columns** (2): how many columns of named conditions the panel shows, from 1 to 4. More columns make the panel wider and shorter.
+- **Columns** (2): how many columns of named conditions the panel shows, from 1 to 4. More columns make the panel wider and shorter. If the panel would be too tall for your screen (for example with Token HUD Scaler's bigger icons on a laptop), it adds columns by itself and stays on screen.
 - **Sort A to Z** (on): list conditions alphabetically. Turn off to keep the order D&D 5e uses.
