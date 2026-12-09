@@ -1,0 +1,315 @@
+/**
+ * Live test of [Grainserver] Condition Labels on a private Foundry instance managed by FoundryKeeper's fk-live tool
+ * (Adam-PC: ~/Documents/FoundryKeeper/live-test). Needs no LegendKeeper access.
+ *
+ *   node tests/live/run-live.mjs [instance=cl1]
+ *
+ * Creates the instance on first use (a copy of the test world, with the FoundryKeeper module removed so nothing
+ * talks to LegendKeeper), links this checkout in as the grainserver-condition-labels module (and
+ * ../illandril-token-hud-scale, when it's there, to check the two together), holds the instance's test lock,
+ * runs the checks in a headless Chrome as GM user claude2 with real mouse clicks, then stops the server again.
+ *
+ * Env: FK_LIVE_HOME, FOUNDRY_USER (default claude2), HEADED=1, KEEP_UP=1 (leave the server running),
+ *      SHOTS (screenshot folder, default <FK_LIVE_HOME>/condition-labels-shots).
+ */
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, lstatSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const MODULE_DIR = resolve(HERE, "../..");
+const HOME = resolve(process.env.FK_LIVE_HOME ?? join(homedir(), "Documents/FoundryKeeper/live-test"));
+const FK = join(HOME, "repo/tools/live/fk-live.mjs");
+const NAME = process.argv[2] ?? "cl1";
+const INST = join(HOME, "instances", NAME);
+const SHOTS = resolve(process.env.SHOTS ?? join(HOME, "condition-labels-shots"));
+const USER = process.env.FOUNDRY_USER ?? "claude2";
+const MOD = "grainserver-condition-labels";
+const SCALER = "illandril-token-hud-scale";
+const win = process.platform === "win32";
+
+const fk = (...args) => {
+  const r = spawnSync(process.execPath, [FK, ...args], { stdio: "inherit", env: process.env });
+  if (r.status !== 0) throw new Error(`fk-live ${args.join(" ")} failed (${r.status})`);
+};
+function link(target, at) {
+  try { if (lstatSync(at)) rmSync(at, { recursive: false, force: true }); } catch {}
+  symlinkSync(resolve(target), at, win ? "junction" : "dir");
+}
+
+// 1. Instance: create once, swap FoundryKeeper out for this module.
+if ( !existsSync(join(INST, "instance.json")) ) fk("init", NAME);
+const fkLink = join(INST, "Data/modules/foundrykeeper");
+try { if (lstatSync(fkLink)) rmSync(fkLink, { recursive: false, force: true }); } catch {}
+link(MODULE_DIR, join(INST, "Data/modules", MOD));
+const SCALER_DIR = join(HOME, SCALER);
+const haveScaler = existsSync(join(SCALER_DIR, "module.json"));
+if ( haveScaler ) link(SCALER_DIR, join(INST, "Data/modules", SCALER));
+const meta = JSON.parse(readFileSync(join(INST, "instance.json"), "utf8"));
+const URL_ = `http://127.0.0.1:${meta.port}`;
+
+// 2. Lock (same format as fk-live, so `fk-live down` and the idle timer respect it).
+const lockFile = join(INST, "test.lock");
+const lockText = () => `condition labels live test pid ${process.pid} ${new Date().toISOString()}\n`;
+try { writeFileSync(lockFile, lockText(), { flag: "wx" }); }
+catch (e) {
+  if (e.code !== "EEXIST") throw e;
+  const pid = Number(/pid (\d+)/.exec(readFileSync(lockFile, "utf8"))?.[1]);
+  let alive = false; try { process.kill(pid, 0); alive = true; } catch {}
+  if (alive) { console.error(`instance ${NAME} is in use: ${readFileSync(lockFile, "utf8")}`); process.exit(1); }
+  writeFileSync(lockFile, lockText());
+}
+let cleaned = false;
+const cleanUp = () => {
+  if ( cleaned ) return; cleaned = true;
+  rmSync(lockFile, { force: true });
+  if ( process.env.KEEP_UP ) { console.log("KEEP_UP set: server left running (stop with fk-live down)"); return; }
+  try { fk("stop", NAME); } catch (e) { console.error(e.message); }
+  try { fk("down"); } catch (e) { console.error(e.message); }
+};
+process.on("exit", cleanUp);
+process.on("SIGINT", () => process.exit(130));
+
+// 3. Run.
+const results = [];
+const check = (name, ok, detail = "") => {
+  results.push({ name, ok });
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  ${detail}` : ""}`);
+};
+
+let browser;
+try {
+  fk("start", NAME);
+  mkdirSync(SHOTS, { recursive: true });
+  const { chromium } = await import(pathToFileURL(join(HOME, "node_modules/playwright-core/index.mjs")).href);
+  browser = await chromium.launch({ channel: "chrome", headless: !process.env.HEADED,
+    args: ["--enable-gpu", "--ignore-gpu-blocklist"] });
+  const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
+  const page = await ctx.newPage();
+  const errors = [];
+  let phase = "login";
+  page.on("pageerror", e => errors.push(`[${phase}] ${e.stack ?? e}`));
+  page.on("console", m => { if ( (m.type() === "error") && /grainserver|condition-labels|gscl/i.test(m.text()) ) errors.push(m.text()); });
+
+  const login = async () => {
+    await page.goto(`${URL_}/join`);
+    await page.selectOption('select[name="userid"]', { label: USER });
+    await page.click('button[name="join"]');
+    await page.waitForFunction(() => window.game?.ready === true, null, { timeout: 120000 });
+  };
+  await login();
+
+  // Phase A runs without Token HUD Scaler, phase B with it (when it's available).
+  const setModules = async scaler => {
+    const needsReload = await page.evaluate(async ({ MOD, SCALER, scaler }) => {
+      const conf = foundry.utils.deepClone(game.settings.get("core", "moduleConfiguration"));
+      const want = { [MOD]: true, foundrykeeper: false, [SCALER]: scaler };
+      if ( Object.entries(want).every(([k, v]) => !!conf[k] === v) ) return false;
+      await game.settings.set("core", "moduleConfiguration", { ...conf, ...want });
+      return true;
+    }, { MOD, SCALER, scaler });
+    if ( needsReload ) { await page.waitForTimeout(1000); await login(); }
+  };
+  await setModules(false);
+
+  const versions = await page.evaluate(MOD => ({
+    foundry: game.version, dnd5e: game.system.version, active: game.modules.get(MOD)?.active,
+    api: !!game.modules.get(MOD)?.api, title: game.modules.get(MOD)?.title,
+    modules: game.modules.filter(m => m.active).map(m => m.id)
+  }), MOD);
+  console.log("versions", JSON.stringify(versions));
+  check("module active with API", versions.active && versions.api);
+  check("title has the [Grainserver] prefix", versions.title === "[Grainserver] Condition Labels", versions.title);
+
+  // Fixture: a scene with one goblin, viewed at 1:1 with the goblin in the middle-left of the screen.
+  const fixture = async () => {
+    await page.evaluate(async MOD => {
+      for ( const s of game.scenes.filter(s => s.name === "Condition Labels Test") ) await s.delete();
+      for ( const a of game.actors.filter(a => a.name.startsWith("CL ")) ) await a.delete();
+      await game.settings.set(MOD, "enabled", true);
+      await game.settings.set(MOD, "columns", 2);
+      await game.settings.set(MOD, "sort", true);
+      const actor = await Actor.create({ name: "CL Goblin", type: "npc", img: "icons/svg/mystery-man.svg",
+        system: { attributes: { hp: { value: 7, max: 7 } } }, prototypeToken: { actorLink: true, name: "CL Goblin" } });
+      const scene = await Scene.create({ name: "Condition Labels Test", width: 2000, height: 1400, grid: { size: 100 } });
+      const drawn = new Promise(r => Hooks.on("canvasReady", c => { if ( c.scene?.id === scene.id ) r(); }));
+      await scene.activate();
+      if ( canvas.scene?.id !== scene.id ) await scene.view();
+      await Promise.race([drawn, new Promise(r => setTimeout(r, 15000))]);
+      await canvas.scene.createEmbeddedDocuments("Token", [{ ...actor.prototypeToken.toObject(), actorId: actor.id, x: 500, y: 500 }]);
+    }, MOD);
+    await page.waitForFunction(() => canvas.ready && canvas.scene?.name === "Condition Labels Test" && canvas.tokens.placeables.length === 1, null, { timeout: 30000 });
+    await page.evaluate(async () => {
+      const t = canvas.tokens.placeables[0];
+      await canvas.animatePan({ x: t.center.x + 500, y: t.center.y + 150, scale: 1, duration: 0 });
+      window.cl = {
+        token: () => canvas.tokens.placeables[0],
+        open: async () => {
+          const t = canvas.tokens.placeables[0];
+          t.control({ releaseOthers: true });
+          await canvas.tokens.hud.bind(t);
+          await new Promise(r => setTimeout(r, 300));
+          canvas.tokens.hud.togglePalette("effects", true);
+          await new Promise(r => setTimeout(r, 200));
+        },
+        settle: () => new Promise(r => setTimeout(r, 800)),
+        statuses: () => [...canvas.tokens.placeables[0].actor.statuses],
+        palette: () => {
+          const p = document.querySelector("#token-hud .palette.status-effects");
+          if ( !p ) return null;
+          const rows = [...p.querySelectorAll(".gscl-row")];
+          const r = p.getBoundingClientRect();
+          const cols = getComputedStyle(p).gridTemplateColumns.split(" ").filter(Boolean).length;
+          return {
+            labelled: p.classList.contains("gscl"), active: p.classList.contains("active"),
+            icons: p.querySelectorAll(".effect-control[data-status-id]").length,
+            rows: rows.length, names: rows.map(x => x.querySelector(".gscl-name")?.textContent ?? ""),
+            activeRows: rows.filter(x => x.classList.contains("active")).map(x => x.dataset.statusId),
+            iconSize: Math.round(p.querySelector(".effect-control")?.getBoundingClientRect().width ?? 0),
+            cols, rect: { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
+            inView: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight
+          };
+        }
+      };
+    });
+  };
+  phase = "fixture";
+  await fixture();
+
+  phase = "labels";
+  await page.evaluate(() => cl.open());
+  const p1 = await page.evaluate(() => cl.palette());
+  const expected = await page.evaluate(() => CONFIG.statusEffects.filter(s => s.hud !== false).length);
+  check("the conditions panel is labelled and open", p1?.labelled && p1?.active, JSON.stringify(p1?.rect));
+  check("every condition icon has a row with a name", p1.rows === p1.icons && p1.rows === expected && p1.names.every(n => n.trim().length > 1),
+    `${p1.rows} rows / ${p1.icons} icons / ${expected} expected`);
+  check("names include Blinded, Prone and Exhaustion", ["Blinded", "Prone", "Exhaustion"].every(n => p1.names.includes(n)), p1.names.join(", "));
+  const sorted = [...p1.names].sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base", numeric: true }));
+  check("names are sorted A to Z", JSON.stringify(sorted) === JSON.stringify(p1.names), p1.names.slice(0, 6).join(", "));
+  check("two columns by default", p1.cols === 2, `cols=${p1.cols}`);
+  check("the panel fits on screen", p1.inView, JSON.stringify(p1.rect));
+  await page.screenshot({ path: join(SHOTS, "1-labelled.png") });
+
+  phase = "click";
+  const row = id => `#token-hud .palette.status-effects .gscl-row[data-status-id="${id}"]`;
+  await page.click(`${row("blinded")} .gscl-name`);
+  await page.evaluate(() => cl.settle());
+  const afterOn = await page.evaluate(() => ({ s: cl.statuses(), p: cl.palette() }));
+  check("clicking the name Blinded applies Blinded", afterOn.s.includes("blinded"), JSON.stringify(afterOn.s));
+  check("the panel stays open and the Blinded row shows as active", afterOn.p?.active && afterOn.p?.labelled && afterOn.p.activeRows.includes("blinded"),
+    JSON.stringify(afterOn.p?.activeRows));
+  await page.screenshot({ path: join(SHOTS, "2-blinded.png") });
+  await page.click(`${row("blinded")} .gscl-name`);
+  await page.evaluate(() => cl.settle());
+  const afterOff = await page.evaluate(() => cl.statuses());
+  check("clicking it again removes Blinded", !afterOff.includes("blinded"), JSON.stringify(afterOff));
+
+  await page.click(`${row("prone")} img.effect-control`);
+  await page.evaluate(() => cl.settle());
+  const iconClick = await page.evaluate(() => cl.statuses());
+  check("clicking the icon itself still works (Prone)", iconClick.includes("prone"), JSON.stringify(iconClick));
+  // The row's right-hand padding (not the icon, not the name) toggles it too.
+  const box = await page.locator(row("prone")).boundingBox();
+  await page.mouse.click(box.x + box.width - 3, box.y + box.height / 2);
+  await page.evaluate(() => cl.settle());
+  const proneOff = await page.evaluate(() => cl.statuses());
+  check("clicking the row's empty edge toggles it too (Prone off)", !proneOff.includes("prone"), JSON.stringify(proneOff));
+
+  await page.click(`${row("restrained")} .gscl-name`, { button: "right" });
+  await page.evaluate(() => cl.settle());
+  const overlay = await page.evaluate(() => {
+    const e = cl.token().actor.effects.find(e => e.statuses.has("restrained"));
+    return { has: !!e, overlay: !!e?.getFlag("core", "overlay") };
+  });
+  check("right-clicking a name applies it as the big overlay, like the icon", overlay.has && overlay.overlay, JSON.stringify(overlay));
+  await page.click(`${row("restrained")} .gscl-name`, { button: "right" });
+  await page.evaluate(() => cl.settle());
+
+  phase = "exhaustion";
+  await page.click(`${row("exhaustion")} .gscl-name`);
+  await page.evaluate(() => cl.settle());
+  await page.click(`${row("exhaustion")} .gscl-name`);
+  await page.evaluate(() => cl.settle());
+  const ex2 = await page.evaluate(() => ({ level: cl.token().actor.system.attributes.exhaustion,
+    label: document.querySelector('#token-hud .gscl-row[data-status-id="exhaustion"] .gscl-name')?.textContent }));
+  check("two clicks on Exhaustion raise it to level 2 (dnd5e's levels still work)", ex2.level === 2, JSON.stringify(ex2));
+  check("the label shows the level: Exhaustion 2", ex2.label === "Exhaustion 2", JSON.stringify(ex2));
+  await page.click(`${row("exhaustion")} .gscl-name`, { button: "right" });
+  await page.evaluate(() => cl.settle());
+  const ex1 = await page.evaluate(() => cl.token().actor.system.attributes.exhaustion);
+  check("right-clicking Exhaustion lowers it to 1", ex1 === 1, `level=${ex1}`);
+  await page.screenshot({ path: join(SHOTS, "3-exhaustion.png") });
+  await page.evaluate(() => cl.token().actor.update({ "system.attributes.exhaustion": 0 }));
+  await page.evaluate(() => cl.settle());
+
+  phase = "settings";
+  const s3 = await page.evaluate(async MOD => {
+    await game.settings.set(MOD, "columns", 3);
+    await cl.settle(); await cl.open();
+    const p = cl.palette();
+    await game.settings.set(MOD, "sort", false);
+    await cl.settle(); await cl.open();
+    const unsorted = cl.palette().names;
+    const systemOrder = CONFIG.statusEffects.filter(s => s.hud !== false).map(s => s.id);
+    const rowOrder = [...document.querySelectorAll("#token-hud .gscl-row")].map(r => r.dataset.statusId);
+    return { cols: p.cols, inView: p.inView, rect: p.rect, same: JSON.stringify(systemOrder) === JSON.stringify(rowOrder), unsorted: unsorted.slice(0, 4) };
+  }, MOD);
+  check("Columns = 3 shows three columns", s3.cols === 3 && s3.inView, JSON.stringify(s3));
+  await page.screenshot({ path: join(SHOTS, "4-three-columns.png") });
+  check("with Sort A to Z off, the system's own order is kept", s3.same, JSON.stringify(s3.unsorted));
+  const off = await page.evaluate(async MOD => {
+    await game.settings.set(MOD, "enabled", false);
+    await cl.settle(); await cl.open();
+    const p = cl.palette();
+    await game.settings.set(MOD, "enabled", true);
+    await game.settings.set(MOD, "sort", true);
+    await game.settings.set(MOD, "columns", 2);
+    return { labelled: p.labelled, rows: p.rows, icons: p.icons };
+  }, MOD);
+  check("with Show condition names off, the panel is the plain icon grid", !off.labelled && off.rows === 0 && off.icons > 0, JSON.stringify(off));
+
+  if ( haveScaler ) {
+    phase = "scaler";
+    await setModules(true);
+    const scalerOn = await page.evaluate(S => game.modules.get(S)?.active, SCALER);
+    check("Token HUD Scaler is active for the combined check", !!scalerOn);
+    await fixture();
+    await page.evaluate(() => cl.open());
+    const ps = await page.evaluate(() => ({ p: cl.palette(), body: document.body.className }));
+    check("with Token HUD Scaler: the panel is still labelled and fits on screen", ps.p?.labelled && ps.p.rows === ps.p.icons && ps.p.inView,
+      JSON.stringify({ rect: ps.p?.rect, cols: ps.p?.cols }));
+    check("with Token HUD Scaler: its bigger icons are kept", ps.p.iconSize >= 30, `icon=${ps.p.iconSize}px, body=${ps.body}`);
+    await page.screenshot({ path: join(SHOTS, "5-with-scaler.png") });
+    await page.click(`${row("poisoned")} .gscl-name`);
+    await page.evaluate(() => cl.settle());
+    const pz = await page.evaluate(() => cl.statuses());
+    check("with Token HUD Scaler: clicking a name applies it (Poisoned)", pz.includes("poisoned"), JSON.stringify(pz));
+    // Zoomed out, the scaler keeps the HUD at a fixed size; the panel should still be usable.
+    await page.evaluate(async () => { const t = cl.token(); await canvas.animatePan({ x: t.center.x + 900, y: t.center.y + 300, scale: 0.4, duration: 0 }); });
+    await page.evaluate(() => cl.open());
+    const pzoom = await page.evaluate(() => cl.palette());
+    check("with Token HUD Scaler, zoomed out: the labelled panel is readable and on screen", pzoom?.labelled && pzoom.inView && pzoom.iconSize >= 30,
+      JSON.stringify({ rect: pzoom?.rect, icon: pzoom?.iconSize }));
+    await page.screenshot({ path: join(SHOTS, "6-scaler-zoomed-out.png") });
+    await setModules(false);
+  } else console.log(`SKIP  Token HUD Scaler checks (no ${SCALER} folder next to the live-test folder)`);
+
+  check("no page errors", errors.length === 0, errors.join("\n"));
+
+  await page.evaluate(async () => {
+    for ( const s of game.scenes.filter(s => s.name === "Condition Labels Test") ) await s.delete();
+    for ( const a of game.actors.filter(a => a.name.startsWith("CL ")) ) await a.delete();
+  });
+  await page.evaluate(() => game.logOut()).catch(() => {});
+} catch (e) {
+  console.error(e);
+  check("run completed", false, e.message);
+} finally {
+  await browser?.close();
+}
+
+const failed = results.filter(r => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} checks passed. Screenshots: ${SHOTS}`);
+process.exitCode = failed.length ? 1 : 0;
