@@ -122,7 +122,7 @@ const MARGIN = 8;
  */
 export function fit(palette) {
   if ( !palette?.isConnected || !palette.classList.contains("gscl") ) return;
-  for ( const prop of ["margin-top", "margin-left", "max-height", "overflow-y"] ) palette.style.removeProperty(prop);
+  for ( const prop of ["translate", "max-height", "overflow-y"] ) palette.style.removeProperty(prop);
   const count = Number(palette.dataset.gsclCount) || 1;
   const availH = window.innerHeight - (2 * MARGIN);
   const availW = window.innerWidth - (2 * MARGIN);
@@ -159,10 +159,20 @@ export function fit(palette) {
     if ( end > (size - MARGIN) ) return Math.max((size - MARGIN) - end, MARGIN - start);
     return 0;
   };
-  const dy = shiftInto(rect.top, rect.bottom, window.innerHeight);
-  const dx = shiftInto(rect.left, rect.right, window.innerWidth);
-  if ( dy ) palette.style.marginTop = `${dy / scale}px`;
-  if ( dx ) palette.style.marginLeft = `${dx / scale}px`;
+  // Nudge with the `translate` property: it composes with any transform the HUD or other modules use, and
+  // (unlike margins) moves the panel by exactly the amount asked, however it is aligned. Measure again and correct
+  // once more in case something scales the shift.
+  let tx = 0;
+  let ty = 0;
+  for ( let i = 0; i < 3; i++ ) {
+    const dy = shiftInto(rect.top, rect.bottom, window.innerHeight);
+    const dx = shiftInto(rect.left, rect.right, window.innerWidth);
+    if ( (Math.abs(dx) < 1) && (Math.abs(dy) < 1) ) break;
+    tx += dx / scale;
+    ty += dy / scale;
+    palette.style.translate = `${tx}px ${ty}px`;
+    rect = palette.getBoundingClientRect();
+  }
 }
 
 /** Re-fit an open palette when the view moves or the window is resized. */

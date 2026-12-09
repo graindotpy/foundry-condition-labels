@@ -306,8 +306,8 @@ try {
     check("with Token HUD Scaler, zoomed out: the labelled panel is readable and on screen", pzoom?.labelled && pzoom.inView && pzoom.iconSize >= 30,
       JSON.stringify({ rect: pzoom?.rect, icon: pzoom?.iconSize }));
     await page.screenshot({ path: join(SHOTS, "6-scaler-zoomed-out.png") });
-    // A short window (a laptop): the panel adds columns rather than running off the screen.
-    await page.setViewportSize({ width: 1600, height: 650 });
+    // A short window (a 1366x768 laptop height; Foundry warns below 768): the panel adds columns rather than running off the screen.
+    await page.setViewportSize({ width: 1600, height: 768 });
     await page.waitForTimeout(500);
     await page.evaluate(() => cl.open());
     const pshort = await page.evaluate(() => cl.palette());
