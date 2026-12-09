@@ -11,6 +11,8 @@
   grid-auto-columns: max-content;
   gap: 2px 6px;
   padding: 4px;
+  /* fit() measures right after nudging the panel on screen: nothing may animate its position. */
+  transition: none;
 }
 
 #token-hud .palette.status-effects.gscl .gscl-row {

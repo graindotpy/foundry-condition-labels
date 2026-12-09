@@ -107,13 +107,17 @@ export function decorate(app, html) {
   palette.classList.add("gscl");
   palette.dataset.gsclColumns = String(columns);
   palette.dataset.gsclCount = String(ordered.length);
-  fit(palette);
-  new MutationObserver(() => { if ( palette.classList.contains("active") ) fit(palette); })
-    .observe(palette, { attributes: true, attributeFilter: ["class"] });
+  // Fit only once the panel is open and the HUD has been placed next to the token (after this render).
+  const fitWhenOpen = () => { if ( palette.classList.contains("active") ) afterLayout(() => fit(palette)); };
+  fitWhenOpen();
+  new MutationObserver(fitWhenOpen).observe(palette, { attributes: true, attributeFilter: ["class"] });
   return true;
 }
 
 const MARGIN = 8;
+
+/** Run after the browser has laid out the current frame (two animation frames). */
+const afterLayout = fn => requestAnimationFrame(() => requestAnimationFrame(fn));
 
 /**
  * Keep the labelled palette inside the window. Bigger icons (e.g. Token HUD Scaler) and long condition lists can
@@ -121,7 +125,7 @@ const MARGIN = 8;
  * @param {HTMLElement} palette
  */
 export function fit(palette) {
-  if ( !palette?.isConnected || !palette.classList.contains("gscl") ) return;
+  if ( !palette?.isConnected || !palette.classList.contains("gscl") || !palette.classList.contains("active") ) return;
   for ( const prop of ["translate", "max-height", "overflow-y"] ) palette.style.removeProperty(prop);
   const count = Number(palette.dataset.gsclCount) || 1;
   const availH = window.innerHeight - (2 * MARGIN);
@@ -178,7 +182,7 @@ export function fit(palette) {
 /** Re-fit an open palette when the view moves or the window is resized. */
 const refit = () => {
   const palette = canvas?.tokens?.hud?.element?.querySelector?.(".palette.status-effects.gscl.active");
-  if ( palette ) requestAnimationFrame(() => fit(palette));
+  if ( palette ) afterLayout(() => fit(palette));
 };
 Hooks.on("canvasPan", refit);
 window.addEventListener("resize", refit);
