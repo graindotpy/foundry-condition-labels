@@ -1,0 +1,14 @@
+{
+  "id": "grainserver-condition-labels",
+  "title": "[Grainserver] Condition Labels",
+  "description": "Shows each condition's name next to its icon in the token right-click conditions panel, so you can see what you're applying.",
+  "version": "0.1.0",
+  "authors": [{ "name": "graindotpy" }],
+  "compatibility": { "minimum": "13", "verified": "13.351", "maximum": "13" },
+  "esmodules": ["scripts/main.mjs"],
+  "styles": ["styles/condition-labels.css"],
+  "languages": [{ "lang": "en", "name": "English", "path": "lang/en.json" }],
+  "url": "https://github.com/graindotpy/foundry-condition-labels",
+  "manifest": "https://github.com/graindotpy/foundry-condition-labels/releases/latest/download/module.json",
+  "download": "https://github.com/graindotpy/foundry-condition-labels/releases/latest/download/grainserver-condition-labels.zip"
+}

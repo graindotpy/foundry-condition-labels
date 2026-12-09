@@ -1,0 +1,53 @@
+/* [Grainserver] Condition Labels: the token HUD status palette as a labelled list.
+   Extra .palette / .gscl classes keep these rules ahead of core, dnd5e and Token HUD Scaler,
+   while the icon size itself is left to them. */
+#token-hud .palette.status-effects.gscl {
+  width: max-content;
+  max-width: none;
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-columns: none;
+  grid-template-rows: repeat(var(--gscl-rows, 12), auto);
+  grid-auto-columns: max-content;
+  gap: 2px 6px;
+  padding: 4px;
+  /* fit() measures right after nudging the panel on screen: nothing may animate its position. */
+  transition: none;
+}
+
+#token-hud .palette.status-effects.gscl .gscl-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 8px 1px 1px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  cursor: var(--cursor-pointer, pointer);
+  color: var(--control-icon-color, #ddd);
+  font-size: var(--font-size-14, 14px);
+  line-height: 1.2;
+  white-space: nowrap;
+  user-select: none;
+}
+
+#token-hud .palette.status-effects.gscl .gscl-row:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+#token-hud .palette.status-effects.gscl .gscl-row .effect-control {
+  flex: 0 0 auto;
+}
+
+#token-hud .palette.status-effects.gscl .gscl-row .gscl-name {
+  opacity: 0.75;
+}
+
+#token-hud .palette.status-effects.gscl .gscl-row.active {
+  background: rgba(255, 140, 0, 0.18);
+  border-color: var(--control-active-border-color, #ff6400);
+}
+
+#token-hud .palette.status-effects.gscl .gscl-row.active .gscl-name {
+  opacity: 1;
+  font-weight: bold;
+}

@@ -1,0 +1,9 @@
+{
+  "GSCL": {
+    "Settings": {
+      "Enabled": { "Name": "Show condition names", "Hint": "Show each condition's name next to its icon in the token right-click conditions panel. Only changes what you see." },
+      "Columns": { "Name": "Columns", "Hint": "How many columns of named conditions the panel shows." },
+      "Sort": { "Name": "Sort A to Z", "Hint": "List conditions alphabetically. Turn off to keep the system's own order." }
+    }
+  }
+}
