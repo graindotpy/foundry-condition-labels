@@ -244,6 +244,19 @@ try {
   await page.evaluate(() => cl.token().actor.update({ "system.attributes.exhaustion": 0 }));
   await page.evaluate(() => cl.settle());
 
+  phase = "right-edge";
+  // A token near the right edge of the screen: the panel (which opens to the right) is pulled back into view.
+  const edge = await page.evaluate(async () => {
+    const t = cl.token();
+    await canvas.animatePan({ x: t.center.x - 650, y: t.center.y, scale: 1, duration: 0 });
+    await cl.open();
+    const p = cl.palette();
+    await canvas.animatePan({ x: t.center.x + 500, y: t.center.y + 150, scale: 1, duration: 0 });
+    await cl.open();
+    return p;
+  });
+  check("with the token at the right edge, the panel stays on screen", edge?.labelled && edge.inView, JSON.stringify(edge?.rect));
+
   phase = "settings";
   const s3 = await page.evaluate(async MOD => {
     await game.settings.set(MOD, "columns", 3);

@@ -122,32 +122,47 @@ const MARGIN = 8;
  */
 export function fit(palette) {
   if ( !palette?.isConnected || !palette.classList.contains("gscl") ) return;
-  palette.style.removeProperty("margin-top");
+  for ( const prop of ["margin-top", "margin-left", "max-height", "overflow-y"] ) palette.style.removeProperty(prop);
   const count = Number(palette.dataset.gsclCount) || 1;
-  const available = window.innerHeight - (2 * MARGIN);
-  let columns = Number(palette.dataset.gsclColumns) || 2;
-  const base = gridShape(count, columns);
-  palette.style.setProperty("--gscl-columns", String(base.columns));
-  palette.style.setProperty("--gscl-rows", String(base.rows));
-  let rect = palette.getBoundingClientRect();
-  while ( (rect.height > available) && (columns < 4) && (columns < count) ) {
-    columns += 1;
-    const shape = gridShape(count, columns);
+  const availH = window.innerHeight - (2 * MARGIN);
+  const availW = window.innerWidth - (2 * MARGIN);
+  const setShape = cols => {
+    const shape = gridShape(count, cols);
     palette.style.setProperty("--gscl-columns", String(shape.columns));
     palette.style.setProperty("--gscl-rows", String(shape.rows));
+    return palette.getBoundingClientRect();
+  };
+  let columns = Number(palette.dataset.gsclColumns) || 2;
+  let rect = setShape(columns);
+  if ( !rect.height ) return;
+
+  // Too tall: add columns while the panel still fits across the window.
+  while ( (rect.height > availH) && (columns < 4) && (columns < count) ) {
+    const wider = setShape(columns + 1);
+    if ( wider.width > availW ) { rect = setShape(columns); break; }
+    columns += 1;
+    rect = wider;
+  }
+
+  // The HUD may be scaled (canvas zoom, Token HUD Scaler): convert screen pixels to the palette's own pixels.
+  const scale = ((palette.offsetHeight > 0) ? (rect.height / palette.offsetHeight) : 1) || 1;
+
+  // Still too tall (very short window): cap the height and let it scroll.
+  if ( rect.height > availH ) {
+    palette.style.maxHeight = `${availH / scale}px`;
+    palette.style.overflowY = "auto";
     rect = palette.getBoundingClientRect();
   }
-  if ( !rect.height ) return;
-  let shift = 0;
-  if ( rect.top < MARGIN ) shift = MARGIN - rect.top;
-  else if ( rect.bottom > (window.innerHeight - MARGIN) ) {
-    shift = Math.max((window.innerHeight - MARGIN) - rect.bottom, MARGIN - rect.top);
-  }
-  if ( !shift ) return;
-  // The HUD may be scaled (canvas zoom, Token HUD Scaler): convert screen pixels to the palette's own pixels.
-  const scale = (palette.offsetHeight > 0) ? (rect.height / palette.offsetHeight) : 1;
-  const current = parseFloat(getComputedStyle(palette).marginTop) || 0;
-  palette.style.marginTop = `${current + (shift / (scale || 1))}px`;
+
+  const shiftInto = (start, end, size) => {
+    if ( start < MARGIN ) return MARGIN - start;
+    if ( end > (size - MARGIN) ) return Math.max((size - MARGIN) - end, MARGIN - start);
+    return 0;
+  };
+  const dy = shiftInto(rect.top, rect.bottom, window.innerHeight);
+  const dx = shiftInto(rect.left, rect.right, window.innerWidth);
+  if ( dy ) palette.style.marginTop = `${dy / scale}px`;
+  if ( dx ) palette.style.marginLeft = `${dx / scale}px`;
 }
 
 /** Re-fit an open palette when the view moves or the window is resized. */
