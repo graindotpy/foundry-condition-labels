@@ -156,6 +156,27 @@ try {
         },
         settle: () => new Promise(r => setTimeout(r, 800)),
         statuses: () => [...canvas.tokens.placeables[0].actor.statuses],
+        // Foundry panels drawn over the HUD that the panel overlaps (by more than a pixel).
+        covers: r => ["#sidebar", "#hotbar", "#scene-controls", "#players", "#scene-navigation"].filter(sel => {
+          const el = document.querySelector(sel);
+          const o = el?.getBoundingClientRect();
+          if ( !o?.width || !o.height || getComputedStyle(el).visibility === "hidden" ) return false;
+          const w = Math.min(r.right, o.right) - Math.max(r.left, o.left);
+          const h = Math.min(r.bottom, o.bottom) - Math.max(r.top, o.top);
+          return (w > 1) && (h > 1);
+        }),
+        // Put the token at a screen position (x, y in pixels) and open its conditions panel.
+        openAt: async (x, y, scale = 1) => {
+          const t = canvas.tokens.placeables[0];
+          await canvas.animatePan({ x: t.center.x + ((innerWidth / 2) - x) / scale, y: t.center.y + ((innerHeight / 2) - y) / scale, scale, duration: 0 });
+          await cl.open();
+          await new Promise(r => setTimeout(r, 100));
+          return cl.palette();
+        },
+        home: async () => {
+          const t = canvas.tokens.placeables[0];
+          await canvas.animatePan({ x: t.center.x + 500, y: t.center.y + 150, scale: 1, duration: 0 });
+        },
         palette: () => {
           const p = document.querySelector("#token-hud .palette.status-effects");
           if ( !p ) return null;
@@ -169,7 +190,9 @@ try {
             activeRows: rows.filter(x => x.classList.contains("active")).map(x => x.dataset.statusId),
             iconSize: Math.round(p.querySelector(".effect-control")?.getBoundingClientRect().width ?? 0),
             cols, rect: { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
-            inView: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight
+            inView: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+            side: p.dataset.gsclSide ?? "",
+            covers: cl.covers(r)
           };
         }
       };
@@ -257,6 +280,60 @@ try {
   });
   check("with the token at the right edge, the panel stays on screen", edge?.labelled && edge.inView, JSON.stringify(edge?.rect));
 
+  phase = "panels";
+  // Foundry's own panels sit on top of the HUD: the panel must stay clear of them, opening to the left of the token
+  // when the right is taken.
+  const sb = await page.evaluate(async () => {
+    ui.sidebar.expand();
+    await new Promise(r => setTimeout(r, 600));
+    const left = document.querySelector("#sidebar").getBoundingClientRect().left;
+    const p = await cl.openAt(left - 120, innerHeight / 2 - 100);
+    return { p, sidebarLeft: Math.round(left) };
+  });
+  check("token beside the open chat sidebar: the panel opens on the left, clear of the sidebar",
+    sb.p?.labelled && sb.p.side === "left" && !sb.p.covers.length && sb.p.inView, JSON.stringify(sb));
+  await page.screenshot({ path: join(SHOTS, "2b-beside-sidebar.png") });
+  const collapsed = await page.evaluate(async () => {
+    ui.sidebar.collapse();
+    await new Promise(r => setTimeout(r, 900));
+    return cl.palette();
+  });
+  check("collapsing the sidebar while it's open moves the panel back to the right",
+    collapsed?.active && collapsed.side === "right" && !collapsed.covers.length && collapsed.inView, JSON.stringify(collapsed));
+  const hb = await page.evaluate(async () => {
+    const bar = document.querySelector("#hotbar").getBoundingClientRect();
+    return { p: await cl.openAt(bar.left + 150, bar.top - 40), bar: { left: Math.round(bar.left), top: Math.round(bar.top) } };
+  });
+  check("token just above the macro bar: the panel stays clear of it", hb.p?.labelled && !hb.p.covers.length && hb.p.inView, JSON.stringify(hb));
+  await page.screenshot({ path: join(SHOTS, "2c-above-macro-bar.png") });
+  const tl = await page.evaluate(async () => { const p = await cl.openAt(140, 120); await cl.home(); return p; });
+  check("token in the top-left corner: the panel stays clear of the scene controls and scene list", tl?.labelled && !tl.covers.length && tl.inView, JSON.stringify(tl));
+
+  phase = "ui-scale";
+  // Interface scaled up to 125% (Configure Settings > User Interface), with the chat sidebar open.
+  const scaled = await page.evaluate(async () => {
+    const before = foundry.utils.deepClone(game.settings.get("core", "uiConfig"));
+    await game.settings.set("core", "uiConfig", { ...before, uiScale: 1.25 });
+    ui.sidebar.expand();
+    await new Promise(r => setTimeout(r, 800));
+    const left = document.querySelector("#sidebar").getBoundingClientRect().left;
+    const out = { nearSidebar: await cl.openAt(left - 120, innerHeight / 2 - 100) };
+    const bar = document.querySelector("#hotbar").getBoundingClientRect();
+    out.nearBar = await cl.openAt(bar.left + 150, bar.top - 40);
+    out.bottomRight = await cl.openAt(left - 60, innerHeight - 60);
+    await game.settings.set("core", "uiConfig", before);
+    ui.sidebar.collapse();
+    await new Promise(r => setTimeout(r, 600));
+    await cl.home();
+    return out;
+  });
+  check("at 125% interface scale beside the sidebar: clear of it and on screen",
+    scaled.nearSidebar?.labelled && !scaled.nearSidebar.covers.length && scaled.nearSidebar.inView, JSON.stringify(scaled.nearSidebar));
+  check("at 125% interface scale above the macro bar: clear of it and on screen",
+    scaled.nearBar?.labelled && !scaled.nearBar.covers.length && scaled.nearBar.inView, JSON.stringify(scaled.nearBar));
+  check("at 125% interface scale in the bottom-right corner: clear of the panels and on screen",
+    scaled.bottomRight?.labelled && !scaled.bottomRight.covers.length && scaled.bottomRight.inView, JSON.stringify(scaled.bottomRight));
+
   phase = "settings";
   const s3 = await page.evaluate(async MOD => {
     await game.settings.set(MOD, "columns", 3);
@@ -320,6 +397,23 @@ try {
     check("in the short window the top row is clickable and the panel stays on screen after re-render", bs.s.includes("blinded") && bs.p?.inView,
       JSON.stringify({ s: bs.s, rect: bs.p?.rect }));
     await page.setViewportSize({ width: 1600, height: 1000 });
+    await page.waitForTimeout(500);
+    const ss = await page.evaluate(async () => {
+      ui.sidebar.expand();
+      await new Promise(r => setTimeout(r, 600));
+      const left = document.querySelector("#sidebar").getBoundingClientRect().left;
+      const out = { nearSidebar: await cl.openAt(left - 120, innerHeight / 2 - 100) };
+      const bar = document.querySelector("#hotbar").getBoundingClientRect();
+      out.nearBar = await cl.openAt(bar.left + 150, bar.top - 40);
+      ui.sidebar.collapse();
+      await new Promise(r => setTimeout(r, 600));
+      return out;
+    });
+    check("with Token HUD Scaler beside the sidebar: clear of it and on screen",
+      ss.nearSidebar?.labelled && !ss.nearSidebar.covers.length && ss.nearSidebar.inView, JSON.stringify(ss.nearSidebar));
+    check("with Token HUD Scaler above the macro bar: clear of it and on screen",
+      ss.nearBar?.labelled && !ss.nearBar.covers.length && ss.nearBar.inView, JSON.stringify(ss.nearBar));
+    await page.screenshot({ path: join(SHOTS, "8-scaler-beside-sidebar.png") });
     await setModules(false);
   } else console.log(`SKIP  Token HUD Scaler checks (no ${SCALER} folder next to the live-test folder)`);
 

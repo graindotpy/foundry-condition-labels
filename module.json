@@ -2,7 +2,7 @@
   "id": "grainserver-condition-labels",
   "title": "[Grainserver] Condition Labels",
   "description": "Shows each condition's name next to its icon in the token right-click conditions panel, so you can see what you're applying.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "authors": [{ "name": "graindotpy" }],
   "compatibility": { "minimum": "13", "verified": "13.351", "maximum": "13" },
   "esmodules": ["scripts/main.mjs"],
