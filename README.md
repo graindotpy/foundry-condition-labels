@@ -21,11 +21,19 @@ keep their classes, `data-action="effect"` and `data-status-id`, so core's toggl
 `onClickTokenHUD` (exhaustion, concentration) and other modules' CSS still see them. A click or right-click
 anywhere else on a row is re-dispatched to the icon. Nothing is stored on documents.
 
+Placement: two animation frames after the palette opens (and on `canvasPan`, window resize, `collapseSidebar`,
+`changeSidebarTab` and `renderHotbar`), `fit()` adds columns if the palette is taller than the window, then
+`placeFor()` measures the visible `#sidebar`, `#hotbar`, `#scene-controls`, `#players`, `#scene-navigation` and
+`#camera-views` (these sit above `#hud`) and picks a spot with `choosePlacement()` (`scripts/placement.mjs`): core's
+spot right of the token or its mirror left of it, slid as little as needed to stay in the window and off those
+panels; covering the token's own HUD columns costs less than covering a panel. The move is applied with the CSS
+`translate` property and the chosen side is in `data-gscl-side`.
+
 Client settings: `enabled` (true), `columns` (1-4, default 2), `sort` (true). API: `game.modules.get("grainserver-condition-labels").api.decorate(app, html)`.
 
 ## Development
 
-- `npm test` runs the unit tests (`tests/*.test.mjs`, pure helpers in `scripts/labels.mjs`).
+- `npm test` runs the unit tests (`tests/*.test.mjs`, pure helpers in `scripts/labels.mjs` and `scripts/placement.mjs`).
 - `node tests/live/run-live.mjs [instance]` runs the live test on a private Foundry instance with FoundryKeeper's
   `fk-live` tool (Adam-PC). It links `../illandril-token-hud-scale` in when that folder exists and repeats the key
   checks with it active. Screenshots go to `condition-labels-shots`.

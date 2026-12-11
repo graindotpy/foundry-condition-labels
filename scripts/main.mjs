@@ -7,6 +7,7 @@
  * a row with its name; a click or right-click anywhere on the row is passed on to the icon.
  */
 import { gridShape, labelFor, orderEntries } from "./labels.mjs";
+import { choosePlacement } from "./placement.mjs";
 
 const MOD = "grainserver-condition-labels";
 
@@ -120,8 +121,9 @@ const MARGIN = 8;
 const afterLayout = fn => requestAnimationFrame(() => requestAnimationFrame(fn));
 
 /**
- * Keep the labelled palette inside the window. Bigger icons (e.g. Token HUD Scaler) and long condition lists can
- * make it taller than the space around the token: first add columns (up to 4), then nudge it up or down.
+ * Keep the labelled palette inside the window and clear of Foundry's panels. Bigger icons (e.g. Token HUD Scaler)
+ * and long condition lists can make it taller than the window: first add columns (up to 4), then place it beside
+ * the token on the right or left, sliding it as little as needed.
  * @param {HTMLElement} palette
  */
 export function fit(palette) {
@@ -158,25 +160,74 @@ export function fit(palette) {
     rect = palette.getBoundingClientRect();
   }
 
-  const shiftInto = (start, end, size) => {
-    if ( start < MARGIN ) return MARGIN - start;
-    if ( end > (size - MARGIN) ) return Math.max((size - MARGIN) - end, MARGIN - start);
-    return 0;
-  };
-  // Nudge with the `translate` property: it composes with any transform the HUD or other modules use, and
+  // Pick a spot: beside the token on the right (Foundry's place for it) or, if that is cramped, on the left,
+  // sliding only as far as needed to stay inside the window and clear of the sidebar, macro bar and other panels.
+  const target = placeFor(palette, rect);
+  palette.dataset.gsclSide = target?.side ?? "right";
+  if ( !target ) return;
+
+  // Move with the `translate` property: it composes with any transform the HUD or other modules use, and
   // (unlike margins) moves the panel by exactly the amount asked, however it is aligned. Measure again and correct
-  // once more in case something scales the shift.
+  // in case something scales the shift.
   let tx = 0;
   let ty = 0;
   for ( let i = 0; i < 3; i++ ) {
-    const dy = shiftInto(rect.top, rect.bottom, window.innerHeight);
-    const dx = shiftInto(rect.left, rect.right, window.innerWidth);
+    const dx = target.left - rect.left;
+    const dy = target.top - rect.top;
     if ( (Math.abs(dx) < 1) && (Math.abs(dy) < 1) ) break;
     tx += dx / scale;
     ty += dy / scale;
     palette.style.translate = `${tx}px ${ty}px`;
     rect = palette.getBoundingClientRect();
   }
+}
+
+/** Foundry's interface panels drawn on top of the token HUD. */
+const PANELS = ["#sidebar", "#hotbar", "#scene-controls", "#players", "#scene-navigation", "#camera-views"];
+
+/** Screen rectangles of the visible elements matching the selectors. */
+function visibleRects(selectors, root = document) {
+  const out = [];
+  for ( const sel of selectors ) {
+    for ( const el of root.querySelectorAll(sel) ) {
+      const r = el.getBoundingClientRect();
+      if ( (r.width < 1) || (r.height < 1) ) continue;
+      const style = getComputedStyle(el);
+      if ( (style.visibility === "hidden") || (style.display === "none") || (Number(style.opacity) === 0) ) continue;
+      out.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+    }
+  }
+  return out;
+}
+
+/**
+ * Work out where the open palette should go.
+ * @param {HTMLElement} palette
+ * @param {DOMRect} rect  Where the palette is now, at Foundry's own spot to the right of the token.
+ */
+export function placeFor(palette, rect) {
+  const hud = palette.closest("#token-hud");
+  const right = { side: "right", left: rect.left, top: rect.top };
+  const anchors = [right];
+  // The mirror spot on the left: the same gap from the left column of buttons as Foundry leaves on the right.
+  const colL = hud?.querySelector(":scope > .col.left")?.getBoundingClientRect();
+  const colR = hud?.querySelector(":scope > .col.right")?.getBoundingClientRect();
+  if ( colL?.width && colR?.width ) {
+    const gap = Math.max(0, rect.left - colR.right);
+    anchors.push({ side: "left", left: colL.left - gap - rect.width, top: rect.top });
+  }
+  // The token and its HUD buttons: better not covered, but they matter less than the sidebar or macro bar.
+  const soft = hud ? visibleRects([":scope > .col"], hud) : [];
+  const own = hud?.getBoundingClientRect();
+  if ( own?.width ) soft.push({ left: own.left, top: own.top, right: own.right, bottom: own.bottom });
+  return choosePlacement({
+    size: { width: rect.width, height: rect.height },
+    anchors,
+    view: { width: window.innerWidth, height: window.innerHeight },
+    obstacles: visibleRects(PANELS),
+    soft,
+    margin: MARGIN
+  });
 }
 
 /** Re-fit an open palette when the view moves or the window is resized. */
@@ -186,3 +237,8 @@ const refit = () => {
 };
 Hooks.on("canvasPan", refit);
 window.addEventListener("resize", refit);
+// The sidebar and macro bar slide open and shut: place the panel again once they have settled.
+const refitLater = () => { refit(); setTimeout(refit, 400); };
+Hooks.on("collapseSidebar", refitLater);
+Hooks.on("changeSidebarTab", refitLater);
+Hooks.on("renderHotbar", refitLater);

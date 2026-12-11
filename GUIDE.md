@@ -23,6 +23,7 @@ It works alongside Illandril's Token HUD Scaler: if you use that module's bigger
 - Click a condition (its name, its icon or anywhere on its row) to apply it. Click again to remove it.
 - Applied conditions are highlighted with an orange outline and a bold name.
 - Right-click a condition to apply it as the big overlay picture across the token, just like right-clicking the icon did before.
+- The panel keeps clear of Foundry's own panels: the chat sidebar, the macro bar, the scene controls, the players list and the scene list. If the token is too close to the chat sidebar or the right edge of the screen, the panel opens on the left of the token instead; near the macro bar or the top or bottom of the screen it slides up or down just enough. Opening or closing the sidebar while the panel is open moves it to match. This works at any interface scale.
 - **Exhaustion** works as it always has in D&D 5e: click to add a level, right-click to remove one. The name shows the current level, for example "Exhaustion 2".
 
 ## Settings
