@@ -306,7 +306,9 @@ try {
     ui.sidebar.expand();
     await new Promise(r => setTimeout(r, 600));
     const left = document.querySelector("#sidebar").getBoundingClientRect().left;
-    const p = await cl.openAt(left - 120, innerHeight / 2 - 100);
+    // Close enough that the open sidebar is in the way, far enough that the collapsed one isn't (v14 opens the panel
+    // 15px further from the token than v13).
+    const p = await cl.openAt(left - 150, innerHeight / 2 - 100);
     return { p, sidebarLeft: Math.round(left) };
   });
   check("token beside the open chat sidebar: the panel opens on the left, clear of the sidebar",

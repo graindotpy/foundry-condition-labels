@@ -20,7 +20,8 @@ Foundry v13 and v14, from the same release. Works with any game system; tested o
 On `renderTokenHUD` it wraps each core `img.effect-control` in a `.gscl-row` with a `.gscl-name` label. The icons
 keep their classes, `data-action="effect"` and `data-status-id`, so core's toggle handler, dnd5e's
 `onClickTokenHUD` (exhaustion, concentration) and other modules' CSS still see them. A click or right-click
-anywhere else on a row is re-dispatched to the icon. Nothing is stored on documents.
+anywhere else on a row is re-dispatched to the icon (`click`, plus `contextmenu` for v13 and `auxclick` for v14, which
+each version uses for right-clicks). Nothing is stored on documents.
 
 `CONFIG.statusEffects` is a list in v13 and an object keyed by status id in v14; `findStatus()` (`scripts/labels.mjs`)
 reads both. v14 also caps the palette at 8 rows with a scrollbar; the stylesheet lifts that cap for the labelled list.

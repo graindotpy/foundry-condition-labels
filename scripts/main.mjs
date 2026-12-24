@@ -96,8 +96,8 @@ export function decorate(app, html) {
     name.className = "gscl-name";
     name.textContent = label;
     row.append(img, name);
-    row.addEventListener("click", ev => forward(ev, img));
-    row.addEventListener("contextmenu", ev => forward(ev, img));
+    // Foundry takes a right-click from "contextmenu" in v13 and from "auxclick" in v14, never both.
+    for ( const type of ["click", "contextmenu", "auxclick"] ) row.addEventListener(type, ev => forward(ev, img));
     frag.append(row);
   }
   palette.append(frag);
