@@ -23,6 +23,12 @@ keep their classes, `data-action="effect"` and `data-status-id`, so core's toggl
 anywhere else on a row is re-dispatched to the icon (`click`, plus `contextmenu` for v13 and `auxclick` for v14, which
 each version uses for right-clicks). Nothing is stored on documents.
 
+The rows sit in a `.gscl-list` grid under an `input.gscl-search`. Typing hides rows whose label doesn't contain every
+word typed (`matchesQuery()`, case and accent blind); Enter clicks the first visible icon, Shift+Enter sends it a
+right-click, Escape clears. Key events stop at the input so Foundry's keybindings don't fire. `fit()` measures the
+palette with every row shown and then pins `min-width`/`min-height`, so filtering never moves or shrinks it. The HUD
+re-renders after each toggle; a redraw for the same token within 3 s of using the box keeps the query and focus.
+
 `CONFIG.statusEffects` is a list in v13 and an object keyed by status id in v14; `findStatus()` (`scripts/labels.mjs`)
 reads both. v14 also caps the palette at 8 rows with a scrollbar; the stylesheet lifts that cap for the labelled list.
 
@@ -34,7 +40,7 @@ spot right of the token or its mirror left of it, slid as little as needed to st
 panels; covering the token's own HUD columns costs less than covering a panel. The move is applied with the CSS
 `translate` property and the chosen side is in `data-gscl-side`.
 
-Client settings: `enabled` (true), `columns` (1-4, default 2), `sort` (true). API: `game.modules.get("grainserver-condition-labels").api.decorate(app, html)`.
+Client settings: `enabled` (true), `search` (true), `columns` (1-4, default 2), `sort` (true). API: `game.modules.get("grainserver-condition-labels").api.decorate(app, html)`.
 
 ## Development
 

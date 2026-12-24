@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { findStatus, gridShape, humanize, labelFor, orderEntries } from "../scripts/labels.mjs";
+import { findStatus, foldText, gridShape, humanize, labelFor, matchesQuery, orderEntries } from "../scripts/labels.mjs";
 
 test("labelFor uses the status name", () => {
   assert.equal(labelFor({ id: "blinded", title: "Blinded" }), "Blinded");
@@ -47,4 +47,28 @@ test("findStatus reads Foundry v13's list and v14's id-keyed object", () => {
   }
   assert.equal(findStatus({ dead }, "constructor"), undefined);
   assert.equal(findStatus(undefined, "prone"), undefined);
+});
+
+test("matchesQuery finds part of a name in any case", () => {
+  assert.equal(matchesQuery("Frightened", "fri"), true);
+  assert.equal(matchesQuery("Frightened", "TEN"), true);
+  assert.equal(matchesQuery("Frightened", "charm"), false);
+});
+
+test("matchesQuery needs every word typed, in any order", () => {
+  assert.equal(matchesQuery("Half Cover", "cov half"), true);
+  assert.equal(matchesQuery("Half Cover", "half total"), false);
+  assert.equal(matchesQuery("Exhaustion 2", "exh 2"), true);
+});
+
+test("matchesQuery matches everything for an empty or blank search", () => {
+  assert.equal(matchesQuery("Prone", ""), true);
+  assert.equal(matchesQuery("Prone", "   "), true);
+  assert.equal(matchesQuery("Prone", undefined), true);
+});
+
+test("matchesQuery ignores accents", () => {
+  assert.equal(foldText("Étourdi"), "etourdi");
+  assert.equal(matchesQuery("Étourdi", "etour"), true);
+  assert.equal(matchesQuery("Etourdi", "étour"), true);
 });

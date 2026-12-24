@@ -51,3 +51,21 @@ export function gridShape(count, columns) {
   const used = Math.max(1, Math.min(cols, count));
   return { columns: used, rows: Math.max(1, Math.ceil(count / used)) };
 }
+
+/** Lower-case text without accents, for matching a search. */
+export function foldText(text = "") {
+  return String(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+/**
+ * Whether a condition's name matches what was typed in the search box: every word typed must appear somewhere in
+ * the name (any case, accents ignored). An empty search matches everything.
+ * @param {string} label
+ * @param {string} query
+ */
+export function matchesQuery(label, query) {
+  const words = foldText(query).split(/\s+/).filter(Boolean);
+  if ( !words.length ) return true;
+  const name = foldText(label);
+  return words.every(w => name.includes(w));
+}

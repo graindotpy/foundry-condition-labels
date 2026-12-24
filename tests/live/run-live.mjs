@@ -147,6 +147,7 @@ try {
       await game.settings.set(MOD, "enabled", true);
       await game.settings.set(MOD, "columns", 2);
       await game.settings.set(MOD, "sort", true);
+      await game.settings.set(MOD, "search", true);
       const actor = await Actor.create({ name: "CL Goblin", type: "npc", img: "icons/svg/mystery-man.svg",
         system: { attributes: { hp: { value: 7, max: 7 } } }, prototypeToken: { actorLink: true, name: "CL Goblin" } });
       const scene = await Scene.create({ name: "Condition Labels Test", width: 2000, height: 1400, grid: { size: 100 } });
@@ -198,7 +199,9 @@ try {
           if ( !p ) return null;
           const rows = [...p.querySelectorAll(".gscl-row")];
           const r = p.getBoundingClientRect();
-          const cols = getComputedStyle(p).gridTemplateColumns.split(" ").filter(Boolean).length;
+          const grid = p.querySelector(".gscl-list") ?? p;
+          const cols = getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length;
+          const search = p.querySelector("input.gscl-search");
           return {
             labelled: p.classList.contains("gscl"), active: p.classList.contains("active"),
             icons: p.querySelectorAll(".effect-control[data-status-id]").length,
@@ -208,6 +211,10 @@ try {
             cols, clipped: Math.max(0, p.scrollHeight - p.clientHeight), rect: { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
             inView: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
             side: p.dataset.gsclSide ?? "",
+            search: !!search, focused: !!search && (document.activeElement === search), query: search?.value ?? null,
+            shown: rows.filter(x => getComputedStyle(x).display !== "none").map(x => x.dataset.statusId),
+            noMatch: !!p.querySelector(".gscl-empty") && !p.querySelector(".gscl-empty").hidden
+              && getComputedStyle(p.querySelector(".gscl-empty")).display !== "none",
             covers: cl.covers(r)
           };
         }
@@ -285,6 +292,71 @@ try {
   await page.screenshot({ path: join(SHOTS, "3-exhaustion.png") });
   await page.evaluate(() => cl.token().actor.update({ "system.attributes.exhaustion": 0 }));
   await page.evaluate(() => cl.settle());
+
+  phase = "search";
+  await page.evaluate(() => cl.open());
+  const s0 = await page.evaluate(() => cl.palette());
+  check("the panel has a search box, ready to type in when it opens", s0.search && s0.focused && s0.query === "", JSON.stringify({ search: s0.search, focused: s0.focused }));
+  const pivot = () => page.evaluate(() => ({ x: Math.round(canvas.stage.pivot.x), y: Math.round(canvas.stage.pivot.y) }));
+  const before = await pivot();
+  await page.keyboard.type("fri", { delay: 40 });
+  await page.waitForTimeout(150);
+  const s1 = await page.evaluate(() => cl.palette());
+  const after = await pivot();
+  check("typing \"fri\" leaves only Frightened in the list", JSON.stringify(s1.shown) === JSON.stringify(["frightened"]), JSON.stringify(s1.shown));
+  check("while searching the panel keeps its size and place, on screen",
+    s1.active && s1.inView && (s1.rect.left === s0.rect.left) && (s1.rect.top === s0.rect.top) && (Math.abs(s1.rect.width - s0.rect.width) <= 1) && (Math.abs(s1.rect.height - s0.rect.height) <= 1),
+    JSON.stringify({ before: s0.rect, after: s1.rect }));
+  check("typing in the search box doesn't trigger Foundry's shortcuts (the view didn't move)", (before.x === after.x) && (before.y === after.y), JSON.stringify({ before, after }));
+  await page.screenshot({ path: join(SHOTS, "3b-search.png") });
+  await page.keyboard.press("Enter");
+  await page.evaluate(() => cl.settle());
+  const s2 = await page.evaluate(() => ({ s: cl.statuses(), p: cl.palette() }));
+  check("Enter applies the first match (Frightened)", s2.s.includes("frightened"), JSON.stringify(s2.s));
+  check("after applying, the panel stays open with the search kept and still ready to type",
+    s2.p?.active && s2.p.query === "fri" && s2.p.focused && JSON.stringify(s2.p.shown) === JSON.stringify(["frightened"]) && s2.p.activeRows.includes("frightened"),
+    JSON.stringify({ query: s2.p?.query, focused: s2.p?.focused, shown: s2.p?.shown }));
+  await page.click(`${row("frightened")} .gscl-name`);
+  await page.evaluate(() => cl.settle());
+  const s3a = await page.evaluate(() => ({ s: cl.statuses(), p: cl.palette() }));
+  check("clicking the match removes it again, and the search is still there", !s3a.s.includes("frightened") && s3a.p?.query === "fri",
+    JSON.stringify({ s: s3a.s, query: s3a.p?.query }));
+  await page.focus("#token-hud input.gscl-search");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(150);
+  const s4 = await page.evaluate(() => cl.palette());
+  check("Escape clears the search and shows every condition again, panel still open", s4.active && s4.query === "" && s4.shown.length === s4.rows, `${s4.shown.length}/${s4.rows}`);
+  await page.keyboard.type("zzq");
+  await page.waitForTimeout(150);
+  const s5 = await page.evaluate(() => cl.palette());
+  check("a search with no match says so", s5.shown.length === 0 && s5.noMatch, JSON.stringify({ shown: s5.shown.length, noMatch: s5.noMatch }));
+  const noMatchBefore = await page.evaluate(() => cl.statuses());
+  await page.keyboard.press("Enter");
+  await page.evaluate(() => cl.settle());
+  const noMatchAfter = await page.evaluate(() => cl.statuses());
+  check("Enter with no match does nothing", JSON.stringify(noMatchAfter) === JSON.stringify(noMatchBefore), JSON.stringify(noMatchAfter));
+  await page.evaluate(async () => { const i = document.querySelector("#token-hud input.gscl-search"); i.value = ""; i.dispatchEvent(new Event("input")); });
+  await page.keyboard.type("restr");
+  await page.keyboard.press("Shift+Enter");
+  await page.evaluate(() => cl.settle());
+  const ov = await page.evaluate(() => {
+    const e = cl.token().actor.effects.find(e => e.statuses.has("restrained"));
+    return { has: !!e, overlay: !!e?.getFlag("core", "overlay") };
+  });
+  check("Shift+Enter applies the match as the big overlay, like a right-click", ov.has && ov.overlay, JSON.stringify(ov));
+  await page.focus("#token-hud input.gscl-search");
+  await page.keyboard.press("Shift+Enter");
+  await page.evaluate(() => cl.settle());
+  check("Shift+Enter again removes it", !(await page.evaluate(() => cl.statuses())).includes("restrained"));
+  // Close the panel and open it again a few seconds later: a fresh, empty search.
+  await page.evaluate(async () => { canvas.tokens.hud.togglePalette("effects", false); await new Promise(r => setTimeout(r, 3200)); await cl.open(); });
+  const s6 = await page.evaluate(() => cl.palette());
+  check("opening the panel again starts with an empty search and every condition", s6.active && s6.query === "" && s6.shown.length === s6.rows && s6.focused,
+    JSON.stringify({ query: s6.query, shown: s6.shown.length, focused: s6.focused }));
+  await page.evaluate(async MOD => { await game.settings.set(MOD, "search", false); await cl.settle(); await cl.open(); }, MOD);
+  const s7 = await page.evaluate(() => cl.palette());
+  check("with Search box off there is no search box, and the names still show", s7.labelled && !s7.search && s7.rows === s7.icons, JSON.stringify({ search: s7.search, rows: s7.rows }));
+  await page.evaluate(async MOD => { await game.settings.set(MOD, "search", true); await cl.settle(); await cl.open(); }, MOD);
 
   phase = "right-edge";
   // A token near the right edge of the screen: the panel (which opens to the right) is pulled back into view.
