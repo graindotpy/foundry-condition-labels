@@ -23,7 +23,7 @@ keep their classes, `data-action="effect"` and `data-status-id`, so core's toggl
 anywhere else on a row is re-dispatched to the icon. Nothing is stored on documents.
 
 `CONFIG.statusEffects` is a list in v13 and an object keyed by status id in v14; `findStatus()` (`scripts/labels.mjs`)
-reads both.
+reads both. v14 also caps the palette at 8 rows with a scrollbar; the stylesheet lifts that cap for the labelled list.
 
 Placement: two animation frames after the palette opens (and on `canvasPan`, window resize, `collapseSidebar`,
 `changeSidebarTab` and `renderHotbar`), `fit()` adds columns if the palette is taller than the window, then

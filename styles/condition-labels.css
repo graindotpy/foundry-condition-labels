@@ -11,6 +11,10 @@
   grid-auto-columns: max-content;
   gap: 2px 6px;
   padding: 4px;
+  /* Foundry v14 caps the icon grid at 8 rows and scrolls the rest. Show every name; fit() keeps the panel on screen
+     and sets its own (inline) cap when the window is too short. */
+  max-height: none;
+  overflow: visible;
   /* fit() measures right after nudging the panel on screen: nothing may animate its position. */
   transition: none;
 }

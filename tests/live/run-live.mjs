@@ -205,7 +205,7 @@ try {
             rows: rows.length, names: rows.map(x => x.querySelector(".gscl-name")?.textContent ?? ""),
             activeRows: rows.filter(x => x.classList.contains("active")).map(x => x.dataset.statusId),
             iconSize: Math.round(p.querySelector(".effect-control")?.getBoundingClientRect().width ?? 0),
-            cols, rect: { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
+            cols, clipped: Math.max(0, p.scrollHeight - p.clientHeight), rect: { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
             inView: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
             side: p.dataset.gsclSide ?? "",
             covers: cl.covers(r)
@@ -231,6 +231,7 @@ try {
   check("names are sorted A to Z", JSON.stringify(sorted) === JSON.stringify(p1.names), p1.names.slice(0, 6).join(", "));
   check("two columns by default", p1.cols === 2, `cols=${p1.cols}`);
   check("the panel fits on screen", p1.inView, JSON.stringify(p1.rect));
+  check("every row shows without scrolling", p1.clipped <= 1, `hidden=${p1.clipped}px`);
   await page.screenshot({ path: join(SHOTS, "1-labelled.png") });
 
   phase = "click";
