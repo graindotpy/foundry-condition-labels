@@ -6,7 +6,7 @@
  * dnd5e's exhaustion and concentration handling and other modules' styling keep working. Each icon is wrapped in
  * a row with its name; a click or right-click anywhere on the row is passed on to the icon.
  */
-import { gridShape, labelFor, orderEntries } from "./labels.mjs";
+import { findStatus, gridShape, labelFor, orderEntries } from "./labels.mjs";
 import { choosePlacement } from "./placement.mjs";
 
 const MOD = "grainserver-condition-labels";
@@ -78,7 +78,7 @@ export function decorate(app, html) {
   const exhaustion = exhaustionLevel(actor);
   const entries = icons.map(img => {
     const id = img.dataset.statusId;
-    const status = CONFIG.statusEffects.find(s => s.id === id);
+    const status = findStatus(CONFIG.statusEffects, id);
     const title = img.dataset.tooltipText || (status?.name ? game.i18n.localize(status.name) : "");
     const level = (id === "exhaustion") ? exhaustion : undefined;
     return { img, id, label: labelFor({ id, title, level }) };

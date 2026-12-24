@@ -1,6 +1,6 @@
 # [Grainserver] Condition Labels
 
-A Foundry VTT v13 module that shows each status effect's name next to its icon in the Token HUD's
+A Foundry VTT module (v13 and v14) that shows each status effect's name next to its icon in the Token HUD's
 "Assign Status Effects" palette, as a sortable, multi-column list. The GM-facing guide is [GUIDE.md](GUIDE.md).
 
 ## Install
@@ -11,8 +11,9 @@ Manifest URL:
 https://github.com/graindotpy/foundry-condition-labels/releases/latest/download/module.json
 ```
 
-Foundry v13 (verified 13.351). Works with any game system; tested with dnd5e 5.3.3, including its exhaustion
-levels and concentration handling, and alongside Illandril's Token HUD Scaler 4.0.0.
+Foundry v13 and v14, from the same release. Works with any game system; tested on 14.371 with dnd5e 6.1.2 and on
+13.351 with dnd5e 5.3.3, including dnd5e's exhaustion levels, and on v13 alongside Illandril's Token HUD Scaler 4.0.0
+(which has no v14 version).
 
 ## How it works
 
@@ -20,6 +21,9 @@ On `renderTokenHUD` it wraps each core `img.effect-control` in a `.gscl-row` wit
 keep their classes, `data-action="effect"` and `data-status-id`, so core's toggle handler, dnd5e's
 `onClickTokenHUD` (exhaustion, concentration) and other modules' CSS still see them. A click or right-click
 anywhere else on a row is re-dispatched to the icon. Nothing is stored on documents.
+
+`CONFIG.statusEffects` is a list in v13 and an object keyed by status id in v14; `findStatus()` (`scripts/labels.mjs`)
+reads both.
 
 Placement: two animation frames after the palette opens (and on `canvasPan`, window resize, `collapseSidebar`,
 `changeSidebarTab` and `renderHotbar`), `fit()` adds columns if the palette is taller than the window, then

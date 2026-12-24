@@ -89,9 +89,12 @@ try {
   const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
   const page = await ctx.newPage();
   const errors = [];
+  const deprecations = new Set();
   let phase = "login";
   page.on("pageerror", e => errors.push(`[${phase}] ${e.stack ?? e}`));
   page.on("console", m => { if ( (m.type() === "error") && /grainserver|condition-labels|gscl/i.test(m.text()) ) errors.push(m.text()); });
+  // Foundry logs a use of an outdated API as a warning whose stack names the file that made the call.
+  page.on("console", m => { if ( (m.type() === "warning") && /deprecat|Backwards-compatible/i.test(m.text()) && m.text().includes(`modules/${MOD}/`) ) deprecations.add(m.text().slice(0, 400)); });
 
   const login = async () => {
     await page.goto(`${URL_}/join`);
@@ -120,6 +123,19 @@ try {
     modules: game.modules.filter(m => m.active).map(m => m.id)
   }), MOD);
   console.log("versions", JSON.stringify(versions));
+  // Token HUD Scaler stops at Foundry v13: only run the combined checks where Foundry will load it.
+  const scalerMax = haveScaler ? parseInt(JSON.parse(readFileSync(join(SCALER_DIR, "module.json"), "utf8")).compatibility?.maximum) : NaN;
+  const testScaler = haveScaler && !(parseInt(versions.foundry) > scalerMax);
+  const gpu = await page.evaluate(() => {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    const info = gl?.getExtension("WEBGL_debug_renderer_info");
+    return info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : "unknown";
+  });
+  console.log("graphics", gpu);
+  // Foundry's interface panels, so a new or renamed one that the module doesn't know to avoid shows up in the log.
+  console.log("panels", JSON.stringify(await page.evaluate(() => [...document.querySelectorAll("#interface [id]")]
+    .map(el => ({ id: el.id, r: el.getBoundingClientRect() })).filter(({ r }) => (r.width > 40) && (r.height > 20))
+    .map(({ id, r }) => `${id} ${[r.left, r.top, r.width, r.height].map(Math.round).join(",")}`))));
   check("module active with API", versions.active && versions.api);
   check("title has the [Grainserver] prefix", versions.title === "[Grainserver] Condition Labels", versions.title);
 
@@ -204,7 +220,9 @@ try {
   phase = "labels";
   await page.evaluate(() => cl.open());
   const p1 = await page.evaluate(() => cl.palette());
-  const expected = await page.evaluate(() => CONFIG.statusEffects.filter(s => s.hud !== false).length);
+  // CONFIG.statusEffects is a list in v13 and keyed by id in v14; `hud` can limit a status to some actor types.
+  const expected = await page.evaluate(() => Object.values(CONFIG.statusEffects).filter(s =>
+    (s.hud !== false) && (s.hud?.actorTypes?.includes(cl.token().actor.type) ?? true)).length);
   check("the conditions panel is labelled and open", p1?.labelled && p1?.active, JSON.stringify(p1?.rect));
   check("every condition icon has a row with a name", p1.rows === p1.icons && p1.rows === expected && p1.names.every(n => n.trim().length > 1),
     `${p1.rows} rows / ${p1.icons} icons / ${expected} expected`);
@@ -342,9 +360,15 @@ try {
     await game.settings.set(MOD, "sort", false);
     await cl.settle(); await cl.open();
     const unsorted = cl.palette().names;
-    const systemOrder = CONFIG.statusEffects.filter(s => s.hud !== false).map(s => s.id);
     const rowOrder = [...document.querySelectorAll("#token-hud .gscl-row")].map(r => r.dataset.statusId);
-    return { cols: p.cols, inView: p.inView, rect: p.rect, same: JSON.stringify(systemOrder) === JSON.stringify(rowOrder), unsorted: unsorted.slice(0, 4) };
+    // The order to keep is the one Foundry's own icon grid shows: read it off the screen with the names turned off.
+    await game.settings.set(MOD, "enabled", false);
+    await cl.settle(); await cl.open();
+    const systemOrder = [...document.querySelectorAll("#token-hud .palette.status-effects .effect-control[data-status-id]")]
+      .map(el => ({ id: el.dataset.statusId, r: el.getBoundingClientRect() }))
+      .sort((a, b) => (Math.round(a.r.top - b.r.top) || (a.r.left - b.r.left))).map(e => e.id);
+    await game.settings.set(MOD, "enabled", true);
+    return { cols: p.cols, inView: p.inView, rect: p.rect, same: (rowOrder.length > 0) && (JSON.stringify(systemOrder) === JSON.stringify(rowOrder)), unsorted: unsorted.slice(0, 4) };
   }, MOD);
   check("Columns = 3 shows three columns", s3.cols === 3 && s3.inView, JSON.stringify(s3));
   await page.screenshot({ path: join(SHOTS, "4-three-columns.png") });
@@ -360,7 +384,7 @@ try {
   }, MOD);
   check("with Show condition names off, the panel is the plain icon grid", !off.labelled && off.rows === 0 && off.icons > 0, JSON.stringify(off));
 
-  if ( haveScaler ) {
+  if ( testScaler ) {
     phase = "scaler";
     await setModules(true);
     const scalerOn = await page.evaluate(S => game.modules.get(S)?.active, SCALER);
@@ -415,8 +439,9 @@ try {
       ss.nearBar?.labelled && !ss.nearBar.covers.length && ss.nearBar.inView, JSON.stringify(ss.nearBar));
     await page.screenshot({ path: join(SHOTS, "8-scaler-beside-sidebar.png") });
     await setModules(false);
-  } else console.log(`SKIP  Token HUD Scaler checks (no ${SCALER} folder next to the live-test folder)`);
+  } else console.log(`SKIP  Token HUD Scaler checks (${haveScaler ? "it doesn't support this Foundry version" : `no ${SCALER} folder in the live-test folder`})`);
 
+  check("no deprecated Foundry API used by the module", deprecations.size === 0, [...deprecations].join("\n"));
   check("no page errors", errors.length === 0, errors.join("\n"));
 
   await page.evaluate(async () => {
