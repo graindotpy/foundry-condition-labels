@@ -361,11 +361,40 @@ try {
     return { kept, open: cl.palette()?.active };
   });
   check("a HUD redraw while typing in the chat box doesn't move the keyboard into the search box", steal.skipped || steal.kept, JSON.stringify(steal));
-  // Close the panel and open it again a few seconds later: a fresh, empty search.
-  await page.evaluate(async () => { canvas.tokens.hud.togglePalette("effects", false); await new Promise(r => setTimeout(r, 3200)); await cl.open(); });
+  // A search survives a redraw for an outside reason, however long ago it was typed.
+  const kept = await page.evaluate(async () => {
+    const i = document.querySelector("#token-hud input.gscl-search");
+    i.focus(); i.value = "grap"; i.dispatchEvent(new Event("input"));
+    await new Promise(r => setTimeout(r, 3500));
+    await cl.token().actor.update({ "system.attributes.hp.value": 5 });
+    await new Promise(r => setTimeout(r, 800));
+    const p = cl.palette();
+    await cl.token().actor.update({ "system.attributes.hp.value": 7 });
+    await new Promise(r => setTimeout(r, 500));
+    return { query: p?.query, shown: p?.shown };
+  });
+  check("a search typed a while ago survives a HUD redraw (hit points changed)", kept.query === "grap" && JSON.stringify(kept.shown) === JSON.stringify(["grappled"]), JSON.stringify(kept));
+  // Close the panel and open it again straight away: a fresh, empty search.
+  await page.evaluate(async () => {
+    canvas.tokens.hud.togglePalette("effects", false);
+    await new Promise(r => setTimeout(r, 200));
+    canvas.tokens.hud.togglePalette("effects", true);
+    await new Promise(r => setTimeout(r, 300));
+  });
   const s6 = await page.evaluate(() => cl.palette());
-  check("opening the panel again starts with an empty search and every condition", s6.active && s6.query === "" && s6.shown.length === s6.rows && s6.focused,
+  check("closing and reopening the panel at once starts with an empty search and every condition", s6.active && s6.query === "" && s6.shown.length === s6.rows && s6.focused,
     JSON.stringify({ query: s6.query, shown: s6.shown.length, focused: s6.focused }));
+  // Same after the HUD itself closes (clicking away from the token) and opens again on the same token.
+  const s6b = await page.evaluate(async () => {
+    const i = document.querySelector("#token-hud input.gscl-search");
+    i.focus(); i.value = "pois"; i.dispatchEvent(new Event("input"));
+    canvas.tokens.hud.clear();
+    await new Promise(r => setTimeout(r, 300));
+    await cl.open();
+    return cl.palette();
+  });
+  check("closing the HUD and opening it again starts with an empty search", s6b?.active && s6b.query === "" && s6b.shown.length === s6b.rows,
+    JSON.stringify({ query: s6b?.query, shown: s6b?.shown.length }));
   await page.evaluate(async MOD => { await game.settings.set(MOD, "search", false); await cl.settle(); await cl.open(); }, MOD);
   const s7 = await page.evaluate(() => cl.palette());
   check("with Search box off there is no search box, and the names still show", s7.labelled && !s7.search && s7.rows === s7.icons, JSON.stringify({ search: s7.search, rows: s7.rows }));

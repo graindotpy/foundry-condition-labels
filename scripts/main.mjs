@@ -134,12 +134,13 @@ export function decorate(app, html) {
 }
 
 /**
- * What was typed in the search box, so it survives the HUD drawing itself again right after a condition is toggled.
- * `at` is when the box or a row was last used: only a redraw within RESTORE_MS keeps the search, so opening the
- * panel again later starts with an empty box.
+ * What is typed in the search box, so it survives the HUD drawing itself again while the panel is open (it does after
+ * every condition toggled, and when the token or actor changes). Forgotten when the panel or the HUD closes, so
+ * opening it again starts with an empty box.
  */
-let lastSearch = { tokenId: null, query: "", at: 0 };
-const RESTORE_MS = 3000;
+let lastSearch = { tokenId: null, query: "" };
+const forgetSearch = () => { lastSearch = { tokenId: null, query: "" }; };
+Hooks.on("closeTokenHUD", forgetSearch);
 
 /**
  * Add the search box above the list.
@@ -175,17 +176,17 @@ function searchBox(palette, list, tokenId) {
     empty.hidden = shown > 0;
     palette.classList.toggle("gscl-filtered", !!query.trim());
   };
-  const remember = () => { lastSearch = { tokenId, query: input.value, at: Date.now() }; };
+  const remember = () => { lastSearch = { tokenId, query: input.value }; };
   const firstMatch = () => rows().find(r => !r.classList.contains("gscl-hidden"));
 
   input.addEventListener("input", () => { apply(); remember(); });
-  list.addEventListener("pointerdown", remember);
   input.addEventListener("keydown", event => {
     // Typing here must not reach Foundry's shortcuts (moving the view, deleting the token...).
     if ( event.key === "Escape" ) {
       if ( !input.value ) { input.blur(); return; }
       input.value = "";
       apply();
+      remember();
     }
     else if ( event.key === "Enter" ) {
       event.preventDefault();
@@ -215,12 +216,13 @@ function searchBox(palette, list, tokenId) {
   return {
     opened() {
       // Same token, drawn again while open (a condition was toggled): keep the search. A fresh open starts empty.
-      const recent = (lastSearch.tokenId === tokenId) && ((Date.now() - lastSearch.at) < RESTORE_MS);
-      input.value = recent ? lastSearch.query : "";
+      input.value = (lastSearch.tokenId === tokenId) ? lastSearch.query : "";
       apply();
       focus();
     },
     closed() {
+      // A palette replaced by a redraw is detached, not closed: only a live one closing ends the search.
+      if ( palette.isConnected ) forgetSearch();
       input.value = "";
       apply();
       if ( document.activeElement === input ) input.blur();
