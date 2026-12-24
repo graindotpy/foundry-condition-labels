@@ -13,9 +13,9 @@ Foundry's conditions panel (right-click a token, then the conditions button) is 
 
 ## When to use it
 
-Turn it on in any world. It only changes how the conditions panel looks: applying, removing and the conditions themselves work exactly as before. It works for players too, on the tokens they control.
+Turn it on in any world, on Foundry v13 or v14. It only changes how the conditions panel looks: applying, removing and the conditions themselves work exactly as before. It works for players too, on the tokens they control.
 
-It works alongside Illandril's Token HUD Scaler: if you use that module's bigger icons or fixed-size HUD, the names sit beside the bigger icons.
+On Foundry v13 it works alongside Illandril's Token HUD Scaler (which has no v14 version): if you use that module's bigger icons or fixed-size HUD, the names sit beside the bigger icons.
 
 ## How it plays at the table
 

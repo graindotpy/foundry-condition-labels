@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { gridShape, humanize, labelFor, orderEntries } from "../scripts/labels.mjs";
+import { findStatus, gridShape, humanize, labelFor, orderEntries } from "../scripts/labels.mjs";
 
 test("labelFor uses the status name", () => {
   assert.equal(labelFor({ id: "blinded", title: "Blinded" }), "Blinded");
@@ -36,4 +36,15 @@ test("gridShape clamps columns and counts rows", () => {
   assert.deepEqual(gridShape(25, 0), { columns: 2, rows: 13 });
   assert.deepEqual(gridShape(1, 3), { columns: 1, rows: 1 });
   assert.deepEqual(gridShape(0, 3), { columns: 1, rows: 1 });
+});
+
+test("findStatus reads Foundry v13's list and v14's id-keyed object", () => {
+  const prone = { id: "prone", name: "Prone" };
+  const dead = { id: "dead", name: "Dead" };
+  for ( const config of [[dead, prone], { dead, prone }] ) {
+    assert.equal(findStatus(config, "prone"), prone);
+    assert.equal(findStatus(config, "missing"), undefined);
+  }
+  assert.equal(findStatus({ dead }, "constructor"), undefined);
+  assert.equal(findStatus(undefined, "prone"), undefined);
 });

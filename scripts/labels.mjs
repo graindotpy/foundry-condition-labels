@@ -15,6 +15,17 @@ export function labelFor({ id, title, level }) {
   return (Number.isFinite(level) && level > 0) ? `${name} ${level}` : name;
 }
 
+/**
+ * Look up a status effect's configuration by id.
+ * @param {object[]|Record<string, object>} statusEffects  CONFIG.statusEffects: a list in Foundry v13, keyed by id in v14.
+ * @param {string} id
+ * @returns {object|undefined}
+ */
+export function findStatus(statusEffects, id) {
+  if ( Array.isArray(statusEffects) ) return statusEffects.find(s => s.id === id);
+  return Object.hasOwn(statusEffects ?? {}, id) ? statusEffects[id] : undefined;
+}
+
 /** "deafened" -> "Deafened", "half-cover" -> "Half Cover". */
 export function humanize(id = "") {
   return String(id).split(/[-_\s]+/).filter(Boolean)
