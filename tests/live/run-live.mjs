@@ -97,7 +97,8 @@ try {
 
   const login = async () => {
     await page.goto(`${URL_}/join`);
-    await page.selectOption('select[name="userid"]', { label: USER });
+    // The user field is "userid" in Foundry v13 and "userId" in v14.
+    await page.selectOption('select[name="userid"], select[name="userId"]', { label: USER });
     await page.click('button[name="join"]');
     await page.waitForFunction(() => window.game?.ready === true, null, { timeout: 120000 });
   };
