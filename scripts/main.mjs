@@ -205,7 +205,13 @@ function searchBox(palette, list, tokenId) {
   input.addEventListener("keyup", event => { if ( event.key !== "Escape" ) event.stopPropagation(); });
   input.addEventListener("keypress", event => event.stopPropagation());
 
-  const focus = () => afterLayout(() => { if ( input.isConnected && palette.classList.contains("active") ) input.focus({ preventScroll: true }); });
+  // Take the keyboard only when nobody else has it: the HUD also redraws for reasons of its own (someone else moves the
+  // token, hit points change), and must not pull focus out of the chat box or a sheet the user is typing in.
+  const focus = () => afterLayout(() => {
+    if ( !input.isConnected || !palette.classList.contains("active") ) return;
+    const ae = document.activeElement;
+    if ( !ae || (ae === document.body) || ae.closest?.("#token-hud") ) input.focus({ preventScroll: true });
+  });
   return {
     opened() {
       // Same token, drawn again while open (a condition was toggled): keep the search. A fresh open starts empty.

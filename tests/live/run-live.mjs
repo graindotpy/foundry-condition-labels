@@ -348,6 +348,19 @@ try {
   await page.keyboard.press("Shift+Enter");
   await page.evaluate(() => cl.settle());
   check("Shift+Enter again removes it", !(await page.evaluate(() => cl.statuses())).includes("restrained"));
+  // The HUD redraws for other reasons too (here: hit points change): it must not take the keyboard from the chat box.
+  const steal = await page.evaluate(async () => {
+    const chat = document.querySelector("#chat-message, textarea[name='content'], .chat-form textarea");
+    if ( !chat ) return { skipped: true };
+    chat.focus();
+    await cl.token().actor.update({ "system.attributes.hp.value": 6 });
+    await new Promise(r => setTimeout(r, 800));
+    const kept = document.activeElement === chat;
+    chat.blur();
+    await cl.token().actor.update({ "system.attributes.hp.value": 7 });
+    return { kept, open: cl.palette()?.active };
+  });
+  check("a HUD redraw while typing in the chat box doesn't move the keyboard into the search box", steal.skipped || steal.kept, JSON.stringify(steal));
   // Close the panel and open it again a few seconds later: a fresh, empty search.
   await page.evaluate(async () => { canvas.tokens.hud.togglePalette("effects", false); await new Promise(r => setTimeout(r, 3200)); await cl.open(); });
   const s6 = await page.evaluate(() => cl.palette());
