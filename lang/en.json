@@ -1,8 +1,10 @@
 {
   "GSCL": {
+    "Search": { "Placeholder": "Search conditions", "NoMatch": "No matching conditions" },
     "Settings": {
       "Enabled": { "Name": "Show condition names", "Hint": "Show each condition's name next to its icon in the token right-click conditions panel. Only changes what you see." },
       "Columns": { "Name": "Columns", "Hint": "How many columns of named conditions the panel shows." },
+      "Search": { "Name": "Search box", "Hint": "Show a search box at the top of the conditions panel. Type part of a name to shorten the list, then press Enter to apply the first match." },
       "Sort": { "Name": "Sort A to Z", "Hint": "List conditions alphabetically. Turn off to keep the system's own order." }
     }
   }

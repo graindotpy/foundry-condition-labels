@@ -4,9 +4,10 @@
  *
  * The core icons stay in the DOM untouched (same classes, data-action and data-status-id), so core's toggle,
  * dnd5e's exhaustion and concentration handling and other modules' styling keep working. Each icon is wrapped in
- * a row with its name; a click or right-click anywhere on the row is passed on to the icon.
+ * a row with its name; a click or right-click anywhere on the row is passed on to the icon. A search box above the
+ * list hides the conditions whose names don't match what is typed.
  */
-import { findStatus, gridShape, labelFor, orderEntries } from "./labels.mjs";
+import { findStatus, gridShape, labelFor, matchesQuery, orderEntries } from "./labels.mjs";
 import { choosePlacement } from "./placement.mjs";
 
 const MOD = "grainserver-condition-labels";
@@ -24,6 +25,10 @@ Hooks.once("init", () => {
   game.settings.register(MOD, "columns", {
     name: "GSCL.Settings.Columns.Name", hint: "GSCL.Settings.Columns.Hint",
     scope: "client", config: true, type: Number, range: { min: 1, max: 4, step: 1 }, default: 2, onChange: rerender
+  });
+  game.settings.register(MOD, "search", {
+    name: "GSCL.Settings.Search.Name", hint: "GSCL.Settings.Search.Hint",
+    scope: "client", config: true, type: Boolean, default: true, onChange: rerender
   });
   game.settings.register(MOD, "sort", {
     name: "GSCL.Settings.Sort.Name", hint: "GSCL.Settings.Sort.Hint",
@@ -85,11 +90,13 @@ export function decorate(app, html) {
   });
   const ordered = orderEntries(entries, game.settings.get(MOD, "sort"), game.i18n.lang);
 
-  const frag = document.createDocumentFragment();
+  const list = document.createElement("div");
+  list.className = "gscl-list";
   for ( const { img, id, label } of ordered ) {
     const row = document.createElement("div");
     row.className = "gscl-row";
     row.dataset.statusId = id;
+    row.dataset.gsclLabel = label;
     row.classList.toggle("active", img.classList.contains("active"));
     row.classList.toggle("overlay", img.classList.contains("overlay"));
     const name = document.createElement("span");
@@ -98,9 +105,11 @@ export function decorate(app, html) {
     row.append(img, name);
     // Foundry takes a right-click from "contextmenu" in v13 and from "auxclick" in v14, never both.
     for ( const type of ["click", "contextmenu", "auxclick"] ) row.addEventListener(type, ev => forward(ev, img));
-    frag.append(row);
+    list.append(row);
   }
-  palette.append(frag);
+  const tokenId = app?.object?.id ?? app?.object?.document?.id ?? null;
+  const search = game.settings.get(MOD, "search") ? searchBox(palette, list, tokenId) : null;
+  palette.append(list);
 
   const { columns, rows } = gridShape(ordered.length, game.settings.get(MOD, "columns"));
   palette.style.setProperty("--gscl-columns", String(columns));
@@ -109,10 +118,116 @@ export function decorate(app, html) {
   palette.dataset.gsclColumns = String(columns);
   palette.dataset.gsclCount = String(ordered.length);
   // Fit only once the panel is open and the HUD has been placed next to the token (after this render).
-  const fitWhenOpen = () => { if ( palette.classList.contains("active") ) afterLayout(() => fit(palette)); };
+  let wasOpen = false;
+  const fitWhenOpen = () => {
+    const open = palette.classList.contains("active");
+    if ( open && !wasOpen ) {
+      search?.opened();
+      afterLayout(() => fit(palette));
+    }
+    else if ( !open && wasOpen ) search?.closed();
+    wasOpen = open;
+  };
   fitWhenOpen();
   new MutationObserver(fitWhenOpen).observe(palette, { attributes: true, attributeFilter: ["class"] });
   return true;
+}
+
+/**
+ * What is typed in the search box, so it survives the HUD drawing itself again while the panel is open (it does after
+ * every condition toggled, and when the token or actor changes). Forgotten when the panel or the HUD closes, so
+ * opening it again starts with an empty box.
+ */
+let lastSearch = { tokenId: null, query: "" };
+const forgetSearch = () => { lastSearch = { tokenId: null, query: "" }; };
+Hooks.on("closeTokenHUD", forgetSearch);
+
+/**
+ * Add the search box above the list.
+ * @param {HTMLElement} palette
+ * @param {HTMLElement} list     The rows.
+ * @param {string|null} tokenId  The token the HUD is for.
+ * @returns {{opened: Function, closed: Function}}  Called when the panel opens and closes.
+ */
+function searchBox(palette, list, tokenId) {
+  const input = document.createElement("input");
+  input.type = "search";
+  input.className = "gscl-search";
+  input.placeholder = game.i18n.localize("GSCL.Search.Placeholder");
+  input.setAttribute("aria-label", input.placeholder);
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  const empty = document.createElement("div");
+  empty.className = "gscl-empty";
+  empty.textContent = game.i18n.localize("GSCL.Search.NoMatch");
+  empty.hidden = true;
+  palette.append(input, empty);
+  palette.classList.add("gscl-searchable");
+
+  const rows = () => [...list.querySelectorAll(":scope > .gscl-row")];
+  const apply = () => {
+    const query = input.value;
+    let shown = 0;
+    for ( const row of rows() ) {
+      const match = matchesQuery(row.dataset.gsclLabel ?? "", query);
+      row.classList.toggle("gscl-hidden", !match);
+      if ( match ) shown += 1;
+    }
+    empty.hidden = shown > 0;
+    palette.classList.toggle("gscl-filtered", !!query.trim());
+  };
+  const remember = () => { lastSearch = { tokenId, query: input.value }; };
+  const firstMatch = () => rows().find(r => !r.classList.contains("gscl-hidden"));
+
+  input.addEventListener("input", () => { apply(); remember(); });
+  input.addEventListener("keydown", event => {
+    // Typing here must not reach Foundry's shortcuts (moving the view, deleting the token...).
+    if ( event.key === "Escape" ) {
+      if ( !input.value ) { input.blur(); return; }
+      input.value = "";
+      apply();
+      remember();
+    }
+    else if ( event.key === "Enter" ) {
+      event.preventDefault();
+      remember();
+      // Apply (or remove) the first condition still listed; Shift+Enter is the right-click (the big overlay).
+      const img = firstMatch()?.querySelector(".effect-control");
+      if ( img ) {
+        // Foundry takes a right-click from "contextmenu" in v13 and from "auxclick" in v14: send both, like the rows.
+        const clicks = event.shiftKey ? [["contextmenu", 2], ["auxclick", 2]] : [["click", 0]];
+        for ( const [type, button] of clicks ) {
+          img.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window, button }));
+        }
+      }
+    }
+    event.stopPropagation();
+  });
+  input.addEventListener("keyup", event => { if ( event.key !== "Escape" ) event.stopPropagation(); });
+  input.addEventListener("keypress", event => event.stopPropagation());
+
+  // Take the keyboard only when nobody else has it: the HUD also redraws for reasons of its own (someone else moves the
+  // token, hit points change), and must not pull focus out of the chat box or a sheet the user is typing in.
+  const focus = () => afterLayout(() => {
+    if ( !input.isConnected || !palette.classList.contains("active") ) return;
+    const ae = document.activeElement;
+    if ( !ae || (ae === document.body) || ae.closest?.("#token-hud") ) input.focus({ preventScroll: true });
+  });
+  return {
+    opened() {
+      // Same token, drawn again while open (a condition was toggled): keep the search. A fresh open starts empty.
+      input.value = (lastSearch.tokenId === tokenId) ? lastSearch.query : "";
+      apply();
+      focus();
+    },
+    closed() {
+      // A palette replaced by a redraw is detached, not closed: only a live one closing ends the search.
+      if ( palette.isConnected ) forgetSearch();
+      input.value = "";
+      apply();
+      if ( document.activeElement === input ) input.blur();
+    }
+  };
 }
 
 const MARGIN = 8;
@@ -128,7 +243,19 @@ const afterLayout = fn => requestAnimationFrame(() => requestAnimationFrame(fn))
  */
 export function fit(palette) {
   if ( !palette?.isConnected || !palette.classList.contains("gscl") || !palette.classList.contains("active") ) return;
-  for ( const prop of ["translate", "max-height", "overflow-y"] ) palette.style.removeProperty(prop);
+  // Measure with every condition shown, then hold that size, so a search doesn't shrink or move the panel.
+  palette.classList.add("gscl-measuring");
+  try {
+    placeAll(palette);
+  } finally {
+    palette.style.minWidth = `${palette.offsetWidth}px`;
+    palette.style.minHeight = `${palette.offsetHeight}px`;
+    palette.classList.remove("gscl-measuring");
+  }
+}
+
+function placeAll(palette) {
+  for ( const prop of ["translate", "max-height", "overflow-y", "min-width", "min-height"] ) palette.style.removeProperty(prop);
   const count = Number(palette.dataset.gsclCount) || 1;
   const availH = window.innerHeight - (2 * MARGIN);
   const availW = window.innerWidth - (2 * MARGIN);
