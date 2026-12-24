@@ -27,7 +27,8 @@ The rows sit in a `.gscl-list` grid under an `input.gscl-search`. Typing hides r
 word typed (`matchesQuery()`, case and accent blind); Enter clicks the first visible icon, Shift+Enter sends it a
 right-click, Escape clears. Key events stop at the input so Foundry's keybindings don't fire. `fit()` measures the
 palette with every row shown and then pins `min-width`/`min-height`, so filtering never moves or shrinks it. The HUD
-re-renders after each toggle; a redraw for the same token within 3 s of using the box keeps the query and focus.
+re-renders after each toggle; a redraw for the same token keeps the query until the palette or the HUD
+closes, and the box takes focus only when nothing outside the HUD has it.
 
 `CONFIG.statusEffects` is a list in v13 and an object keyed by status id in v14; `findStatus()` (`scripts/labels.mjs`)
 reads both. v14 also caps the palette at 8 rows with a scrollbar; the stylesheet lifts that cap for the labelled list.

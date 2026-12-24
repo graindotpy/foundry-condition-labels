@@ -349,24 +349,31 @@ try {
   await page.evaluate(() => cl.settle());
   check("Shift+Enter again removes it", !(await page.evaluate(() => cl.statuses())).includes("restrained"));
   // The HUD redraws for other reasons too (here: hit points change): it must not take the keyboard from the chat box.
+  // The chat box is a textarea in v13 and an editor in v14, where the typing happens in an editable area inside it.
   const steal = await page.evaluate(async () => {
-    const chat = document.querySelector("#chat-message, textarea[name='content'], .chat-form textarea");
-    if ( !chat ) return { skipped: true };
-    chat.focus();
+    const box = document.querySelector("#chat-message");
+    const field = box?.matches("textarea") ? box : box?.querySelector("[contenteditable='true']");
+    field?.focus();
+    const typing = !!field && (document.activeElement === field);
+    const palette = document.querySelector("#token-hud .palette.status-effects");
     await cl.token().actor.update({ "system.attributes.hp.value": 6 });
+    await canvas.tokens.hud.render();
     await new Promise(r => setTimeout(r, 800));
-    const kept = document.activeElement === chat;
-    chat.blur();
+    const redrawn = document.querySelector("#token-hud .palette.status-effects") !== palette;
+    const kept = document.activeElement === field;
+    field?.blur();
     await cl.token().actor.update({ "system.attributes.hp.value": 7 });
-    return { kept, open: cl.palette()?.active };
+    return { typing, redrawn, kept, open: cl.palette()?.active, focus: document.activeElement?.tagName };
   });
-  check("a HUD redraw while typing in the chat box doesn't move the keyboard into the search box", steal.skipped || steal.kept, JSON.stringify(steal));
+  check("a HUD redraw while typing in the chat box doesn't move the keyboard into the search box",
+    steal.typing && steal.redrawn && steal.open && steal.kept, JSON.stringify(steal));
   // A search survives a redraw for an outside reason, however long ago it was typed.
   const kept = await page.evaluate(async () => {
     const i = document.querySelector("#token-hud input.gscl-search");
     i.focus(); i.value = "grap"; i.dispatchEvent(new Event("input"));
     await new Promise(r => setTimeout(r, 3500));
     await cl.token().actor.update({ "system.attributes.hp.value": 5 });
+    await canvas.tokens.hud.render();
     await new Promise(r => setTimeout(r, 800));
     const p = cl.palette();
     await cl.token().actor.update({ "system.attributes.hp.value": 7 });
