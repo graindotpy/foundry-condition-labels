@@ -1,12 +1,14 @@
 /**
- * [Grainserver] Condition Labels
- * Shows each status effect's name next to its icon in the Token HUD's "Assign Status Effects" palette.
+ * [Grainserver] Quality of Life (until 0.4 "Condition Labels"; the id and file names keep the old name)
+ * - Shows each status effect's name next to its icon in the Token HUD's "Assign Status Effects" palette (this file).
+ * - Adds a button to window title bars that moves the window to its own browser window (detach.mjs, Foundry v14).
  *
  * The core icons stay in the DOM untouched (same classes, data-action and data-status-id), so core's toggle,
  * dnd5e's exhaustion and concentration handling and other modules' styling keep working. Each icon is wrapped in
  * a row with its name; a click or right-click anywhere on the row is passed on to the icon. A search box above the
  * list hides the conditions whose names don't match what is typed.
  */
+import { canDetachWindows, decorateAll, decorateWindow } from "./detach.mjs";
 import { findStatus, gridShape, labelFor, matchesQuery, orderEntries } from "./labels.mjs";
 import { choosePlacement } from "./placement.mjs";
 
@@ -34,6 +36,20 @@ Hooks.once("init", () => {
     name: "GSCL.Settings.Sort.Name", hint: "GSCL.Settings.Sort.Hint",
     scope: "client", config: true, type: Boolean, default: true, onChange: rerender
   });
+  // Foundry v13 can't move windows out, so there is nothing to turn on or off.
+  if ( canDetachWindows() ) {
+    game.settings.register(MOD, "detachButton", {
+      name: "GSCL.Settings.Detach.Name", hint: "GSCL.Settings.Detach.Hint",
+      scope: "client", config: true, type: Boolean, default: true, onChange: decorateAll
+    });
+    Hooks.on("renderApplicationV2", app => {
+      try {
+        decorateWindow(app, game.settings.get(MOD, "detachButton"));
+      } catch(err) {
+        console.error(`${MOD} | could not add the detach button`, err);
+      }
+    });
+  }
   const mod = game.modules.get(MOD);
   if ( mod ) mod.api = { decorate };
 });
