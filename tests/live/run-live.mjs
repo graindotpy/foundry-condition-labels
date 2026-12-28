@@ -629,6 +629,9 @@ try {
       if ( name === "hero" ) {
         const icon = await pop.evaluate(() => { const b = document.querySelector(".gsql-detach"); return { font: getComputedStyle(b, "::before").fontFamily, content: getComputedStyle(b, "::before").content }; });
         check("the button's icon is drawn in the separate window", /Awesome/i.test(icon.font) && icon.content !== "none", JSON.stringify(icon));
+        await pop.hover('.window-header [data-action="toggleControls"]');
+        await wait();
+        check("in its own window the sheet has no X of its own, as Foundry intends", !(await look("hero")).x);
         await page.evaluate(() => ql.sheets.hero().render());
         await wait();
         check("a redraw of the sheet while detached keeps one button", (await look("hero")).count === 1);
@@ -659,8 +662,8 @@ try {
     const [host] = await Promise.all([page.waitForEvent("popup"), page.click(await selector("hero"))]);
     await wait(1500);
     const child = await page.evaluate(async () => {
-      const app = new foundry.applications.api.ApplicationV2({ id: "cl-child", window: { title: "CL Child" } });
-      app._renderHTML = async () => ""; app._replaceHTML = () => {};
+      class CLChild extends foundry.applications.api.ApplicationV2 { async _renderHTML() { return ""; } _replaceHTML() {} }
+      const app = new CLChild({ id: "cl-child", window: { title: "CL Child" } });
       await ql.sheets.hero().renderChild(app);
       await new Promise(r => setTimeout(r, 1000));
       const b = app.element.querySelector(".gsql-detach");
@@ -713,7 +716,29 @@ try {
     const own = errors.splice(kept).filter(e => /condition-labels/.test(e));
     errors.push(...own);
     check("with pop-ups blocked the sheet stays put, Foundry says why, and the button is unchanged", !blocked.out && blocked.action === "detach" && /popup|pop-up/i.test(blocked.warned) && !own.length, JSON.stringify(blocked));
-    check("with pop-ups blocked the sheet keeps its X", blocked.x, JSON.stringify(blocked.order));
+    // Foundry leaves the X hidden; it is back by the time the pointer has moved along the title bar.
+    const sweep = async () => {
+      await page.mouse.move(5, 500);
+      await page.hover(await selector("hero"));
+      await wait(1000);
+      return look("hero");
+    };
+    const mended = await sweep();
+    check("after a blocked pop-up the sheet gets its X back", mended.x && mended.count === 1, JSON.stringify({ before: blocked.order, after: mended.order }));
+    const kept2 = errors.length;
+    await page.evaluate(async () => { window.open = () => null; await ql.sheets.hero().detachWindow().catch(() => {}); });
+    await wait(1500);
+    await page.evaluate(() => { window.open = window.realOpen; });
+    errors.push(...errors.splice(kept2).filter(e => /condition-labels/.test(e)));
+    const mended2 = await sweep();
+    check("the same when it was blocked from Foundry's own menu", mended2.x, JSON.stringify(mended2.order));
+    const [again] = await Promise.all([page.waitForEvent("popup"), page.click(await selector("hero"))]);
+    await wait(1500);
+    const out = await look("hero");
+    await page.evaluate(() => ql.sheets.hero().attachWindow());
+    await wait(1500);
+    const home = await look("hero");
+    check("once pop-ups are allowed the button works again", out.out && !out.x && home.x && again.isClosed(), JSON.stringify([out.action, home.order]));
     await closeSheet("hero");
     await page.evaluate(async () => { for ( const j of game.journal.filter(j => j.name.startsWith("CL ")) ) await j.delete(); });
     await setModules(false);

@@ -40,8 +40,29 @@ function sync(app) {
   button.setAttribute("aria-label", game.i18n.localize(control.label));
 }
 
-/** Windows already being followed: a window that is closed and opened again keeps its listeners but not its title bar. */
+/** Windows and title bars already being listened to: a window that is closed and opened again gets a new title bar. */
 const followed = new WeakSet();
+
+/** Whether Foundry has hidden the window's X although the window is still in the main view. */
+export function lostItsX(app) {
+  const close = app.window.close;
+  return !app.window.windowId && !!close && (close.hidden || close.classList.contains("hidden"));
+}
+
+const repairing = new WeakSet();
+
+/**
+ * Foundry hides the X just before it moves a window out, and leaves it hidden when the browser blocks the pop-up
+ * (14.371, from its own menu too). Drawing the title bar again puts that right. The redraw waits in line behind a move
+ * that is still going on, so it does no harm to one that succeeds. Tried once per loss: an X that stays hidden is
+ * hidden on purpose.
+ */
+async function restoreX(app) {
+  if ( !lostItsX(app) ) { repairing.delete(app); return; }
+  if ( repairing.has(app) || !app.rendered ) return;
+  repairing.add(app);
+  await app.render({ window: {} });
+}
 
 /**
  * Add the button to a window's title bar, or take it away when it's turned off.
@@ -62,8 +83,16 @@ export function decorateWindow(app, enabled) {
     const before = header.querySelector(':scope > [data-action="toggleControls"]') ?? header.querySelector(':scope > [data-action="close"]');
     if ( before ) before.before(button);
     else header.append(button);
-    // A window adopted by another one reports its move a moment too early: look again when the pointer arrives.
-    header.addEventListener("pointerenter", () => sync(app));
+  }
+  if ( !followed.has(header) ) {
+    followed.add(header);
+    // Look again as the pointer moves over the title bar: a window adopted by another one reports its move a moment too
+    // early, and a blocked pop-up isn't reported at all.
+    header.addEventListener("pointerover", () => {
+      if ( !header.querySelector(":scope > .gsql-detach") ) return;
+      sync(app);
+      restoreX(app);
+    });
   }
   if ( !followed.has(app) ) {
     followed.add(app);

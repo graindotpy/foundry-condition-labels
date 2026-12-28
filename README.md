@@ -26,7 +26,8 @@ On `renderApplicationV2` it adds one `button.header-control` before the ⋮ butt
 `DialogV2`. The button has Foundry's own `data-action` (`detach` or `attach`), so core's delegated click handler does the
 work; which one it is comes from the window's `_canDetach()` / `_canAttach()`, like the menu entries. The title bar
 outlives re-renders and moves with the window. Foundry fires no hook when a window moves out or back, so the button
-follows the window's `position` event, which does fire right after a move. Does nothing on v13, which has no
+follows the window's `position` event, which does fire right after a move. When the browser blocks the pop-up, Foundry 14.371 leaves the window
+without its X (from its own menu too); the module redraws the title bar once to bring it back. Does nothing on v13, which has no
 `detachWindow()`.
 
 ### Condition names

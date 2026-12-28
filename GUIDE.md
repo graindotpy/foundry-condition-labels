@@ -42,7 +42,7 @@ Use the detach button when you have a second monitor, or when a sheet is coverin
 - Click the **box with an arrow pointing out**, just left of the ⋮ button at the top of the window. The window opens in a browser window of its own, which you can drag to another monitor. It keeps working as before, and rolls still go to chat.
 - To bring it back, click the same button in that window (now an arrow pointing down into a box).
 - The button is on every window that Foundry can move out: character and item sheets, journals, and so on. Quick questions such as "Are you sure?" don't get one.
-- The first time, your browser may block the new window. Allow pop-ups for your Foundry address and click again.
+- The first time, your browser may block the new window. Allow pop-ups for your Foundry address and click again. If the X is missing after that, move the mouse along the top of the window and it comes back.
 - The **Detach Window** entry in the ⋮ menu is still there and does the same thing.
 
 ## Settings
