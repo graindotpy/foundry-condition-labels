@@ -1,5 +1,5 @@
 /**
- * Live test of [Grainserver] Condition Labels on a private Foundry instance managed by FoundryKeeper's fk-live tool
+ * Live test of [Grainserver] Quality of Life on a private Foundry instance managed by FoundryKeeper's fk-live tool
  * (Adam-PC: ~/Documents/FoundryKeeper/live-test). Needs no LegendKeeper access.
  *
  *   node tests/live/run-live.mjs [instance=cl1]
@@ -28,6 +28,7 @@ const SHOTS = resolve(process.env.SHOTS ?? join(HOME, "condition-labels-shots"))
 const USER = process.env.FOUNDRY_USER ?? "claude2";
 const MOD = "grainserver-condition-labels";
 const SCALER = "illandril-token-hud-scale";
+const NOTES = "grainserver-monster-notes";
 const win = process.platform === "win32";
 
 const fk = (...args) => {
@@ -47,6 +48,9 @@ link(MODULE_DIR, join(INST, "Data/modules", MOD));
 const SCALER_DIR = join(HOME, SCALER);
 const haveScaler = existsSync(join(SCALER_DIR, "module.json"));
 if ( haveScaler ) link(SCALER_DIR, join(INST, "Data/modules", SCALER));
+const NOTES_DIR = join(HOME, "monster-notes-git");
+const haveNotes = existsSync(join(NOTES_DIR, "module.json"));
+if ( haveNotes ) link(NOTES_DIR, join(INST, "Data/modules", NOTES));
 const meta = JSON.parse(readFileSync(join(INST, "instance.json"), "utf8"));
 const URL_ = `http://127.0.0.1:${meta.port}`;
 
@@ -105,14 +109,14 @@ try {
   await login();
 
   // Phase A runs without Token HUD Scaler, phase B with it (when it's available).
-  const setModules = async scaler => {
-    const needsReload = await page.evaluate(async ({ MOD, SCALER, scaler }) => {
+  const setModules = async (scaler, notes = false) => {
+    const needsReload = await page.evaluate(async ({ MOD, SCALER, NOTES, scaler, notes }) => {
       const conf = foundry.utils.deepClone(game.settings.get("core", "moduleConfiguration"));
-      const want = { [MOD]: true, foundrykeeper: false, [SCALER]: scaler };
+      const want = { [MOD]: true, foundrykeeper: false, [SCALER]: scaler, [NOTES]: notes };
       if ( Object.entries(want).every(([k, v]) => !!conf[k] === v) ) return false;
       await game.settings.set("core", "moduleConfiguration", { ...conf, ...want });
       return true;
-    }, { MOD, SCALER, scaler });
+    }, { MOD, SCALER, NOTES, scaler, notes });
     if ( needsReload ) { await page.waitForTimeout(1000); await login(); }
   };
   await setModules(false);
@@ -137,7 +141,7 @@ try {
     .map(el => ({ id: el.id, r: el.getBoundingClientRect() })).filter(({ r }) => (r.width > 40) && (r.height > 20))
     .map(({ id, r }) => `${id} ${[r.left, r.top, r.width, r.height].map(Math.round).join(",")}`))));
   check("module active with API", versions.active && versions.api);
-  check("title has the [Grainserver] prefix", versions.title === "[Grainserver] Condition Labels", versions.title);
+  check("title has the [Grainserver] prefix", versions.title === "[Grainserver] Quality of Life", versions.title);
 
   // Fixture: a scene with one goblin, viewed at 1:1 with the goblin in the middle-left of the screen.
   const fixture = async () => {
@@ -564,6 +568,156 @@ try {
     await page.screenshot({ path: join(SHOTS, "8-scaler-beside-sidebar.png") });
     await setModules(false);
   } else console.log(`SKIP  Token HUD Scaler checks (${haveScaler ? "it doesn't support this Foundry version" : `no ${SCALER} folder in the live-test folder`})`);
+
+  if ( parseInt(versions.foundry) >= 14 ) await detachChecks();
+  else {
+    const v13 = await page.evaluate(async MOD => {
+      const sheet = game.actors.getName("CL Goblin").sheet;
+      await sheet.render({ force: true });
+      const out = { setting: game.settings.settings.has(`${MOD}.detachButton`), buttons: document.querySelectorAll(".gsql-detach").length };
+      await sheet.close();
+      return out;
+    }, MOD);
+    check("on Foundry v13 there is no detach button and no setting for it", !v13.setting && !v13.buttons, JSON.stringify(v13));
+  }
+
+  /** The detach button (Foundry v14), with real clicks and real browser windows. */
+  async function detachChecks() {
+    phase = "detach";
+    await setModules(false, haveNotes);
+    await fixture();
+    const wait = (ms = 800) => page.waitForTimeout(ms);
+    const names = await page.evaluate(async () => {
+      const goblin = game.actors.getName("CL Goblin");
+      await goblin.createEmbeddedDocuments("Item", [{ name: "CL Sword", type: "weapon", img: "icons/svg/sword.svg" }]);
+      await Actor.create({ name: "CL Hero", type: "character", img: "icons/svg/mystery-man.svg", system: { abilities: { str: { value: 14 } } } });
+      for ( const j of game.journal.filter(j => j.name.startsWith("CL ")) ) await j.delete();
+      await JournalEntry.create({ name: "CL Journal", pages: [{ name: "CL Page", type: "text", text: { content: "<p>Hello</p>" } }] });
+      window.ql = {
+        sheets: { hero: () => game.actors.getName("CL Hero").sheet, goblin: () => game.actors.getName("CL Goblin").sheet,
+          sword: () => game.actors.getName("CL Goblin").items.getName("CL Sword").sheet, journal: () => game.journal.getName("CL Journal").sheet },
+        look: name => {
+          const app = ql.sheets[name]();
+          const header = app.element?.querySelector(":scope > .window-header");
+          const b = header?.querySelectorAll(":scope > .gsql-detach") ?? [];
+          const box = e => { const r = e.getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(r.right), w: Math.round(r.width), h: Math.round(r.height) }; };
+          const shown = [...header?.querySelectorAll(":scope > button") ?? []].filter(e => e.getBoundingClientRect().width > 0);
+          return { count: b.length, action: b[0]?.dataset.action, label: b[0]?.getAttribute("aria-label"), visible: !!b[0] && b[0].getBoundingClientRect().width > 0,
+            next: b[0]?.nextElementSibling?.dataset.action, order: shown.map(e => e.dataset.action || e.className), boxes: shown.map(box),
+            overlap: shown.some((e, i) => i && box(e).l < box(shown[i - 1]).r - 1), inHeader: shown.every(e => box(e).r <= box(header).r + 1),
+            out: app.element?.ownerDocument !== document, minimized: app.minimized, x: (header?.querySelector('[data-action="close"]')?.getBoundingClientRect().width ?? 0) > 0 };
+        }
+      };
+      return Object.keys(ql.sheets);
+    });
+    const look = name => page.evaluate(n => ql.look(n), name);
+    const selector = name => page.evaluate(n => `[id="${ql.sheets[n]().element.id}"] > .window-header > .gsql-detach`, name);
+    const openSheet = async name => { await page.evaluate(n => ql.sheets[n]().render({ force: true }), name); await wait(); };
+    const closeSheet = async name => { await page.evaluate(n => ql.sheets[n]().close(), name); await wait(); };
+
+    for ( const name of names ) {
+      await openSheet(name);
+      const s = await look(name);
+      check(`${name}: one detach button beside the menu, clear of the other title bar buttons`,
+        s.count === 1 && s.visible && s.action === "detach" && s.label === "Detach Window" && s.next === "toggleControls" && !s.overlap && s.inHeader, JSON.stringify(s));
+      await page.screenshot({ path: join(SHOTS, `9-detach-${name}.png`) });
+      const [pop] = await Promise.all([page.waitForEvent("popup", { timeout: 15000 }), page.click(await selector(name))]);
+      await wait(1500);
+      const o = await look(name);
+      check(`${name}: one click opens it in its own window, where the button re-attaches`, o.out && o.count === 1 && o.visible && o.action === "attach" && o.label === "Re-attach Window", JSON.stringify(o));
+      await pop.screenshot({ path: join(SHOTS, `10-detached-${name}.png`) });
+      if ( name === "hero" ) {
+        const icon = await pop.evaluate(() => { const b = document.querySelector(".gsql-detach"); return { font: getComputedStyle(b, "::before").fontFamily, content: getComputedStyle(b, "::before").content }; });
+        check("the button's icon is drawn in the separate window", /Awesome/i.test(icon.font) && icon.content !== "none", JSON.stringify(icon));
+        await page.evaluate(() => ql.sheets.hero().render());
+        await wait();
+        check("a redraw of the sheet while detached keeps one button", (await look("hero")).count === 1);
+      }
+      const gone = pop.waitForEvent("close", { timeout: 15000 }).then(() => true, () => false);
+      await pop.click(await selector(name));
+      const closed = await gone;
+      await wait();
+      const b = await look(name);
+      check(`${name}: a click there brings it back and closes the extra window`, closed && !b.out && b.count === 1 && b.action === "detach", JSON.stringify({ closed, ...b }));
+      await closeSheet(name);
+    }
+
+    await openSheet("hero");
+    const ids = await page.evaluate(() => { const h = ql.sheets.hero(); return { id: h.element.id, book: !!h.element.querySelector(".gsmn-button") }; });
+    if ( haveNotes ) check("Monster Notes' book is in the same title bar", ids.book, JSON.stringify(await look("hero")));
+    else console.log("SKIP  Monster Notes check (no monster-notes-git folder)");
+    // Foundry's own menu entry still works, and the button follows it.
+    const [pop2] = await Promise.all([page.waitForEvent("popup"), page.evaluate(() => { ql.sheets.hero().detachWindow(); })]);
+    await wait(1500);
+    const viaMenu = await look("hero");
+    await page.evaluate(() => ql.sheets.hero().attachWindow());
+    await wait(1500);
+    const back = await look("hero");
+    check("moving a window out and back without the button keeps the button right", viaMenu.action === "attach" && back.action === "detach" && pop2.isClosed(), JSON.stringify([viaMenu.action, back.action]));
+
+    // A window opened from a detached one lands in the same browser window and can still get its own.
+    const [host] = await Promise.all([page.waitForEvent("popup"), page.click(await selector("hero"))]);
+    await wait(1500);
+    const child = await page.evaluate(async () => {
+      const app = new foundry.applications.api.ApplicationV2({ id: "cl-child", window: { title: "CL Child" } });
+      app._renderHTML = async () => ""; app._replaceHTML = () => {};
+      await ql.sheets.hero().renderChild(app);
+      await new Promise(r => setTimeout(r, 1000));
+      const b = app.element.querySelector(".gsql-detach");
+      const out = { hosted: app.element.ownerDocument === ql.sheets.hero().element.ownerDocument, action: b?.dataset.action, canDetach: app._canDetach() };
+      await app.close();
+      return out;
+    });
+    check("a window opened inside a detached sheet offers to detach, like its menu", child.hosted && child.canDetach && child.action === "detach", JSON.stringify(child));
+    await page.evaluate(() => ql.sheets.hero().attachWindow());
+    await wait(1500);
+    check("the sheet's browser window closed again", host.isClosed());
+
+    // Minimised: Foundry hides everything but the X.
+    await page.evaluate(() => ql.sheets.hero().minimize());
+    await wait();
+    const mini = await look("hero");
+    await page.evaluate(() => ql.sheets.hero().maximize());
+    await wait();
+    const maxi = await look("hero");
+    check("the button hides on a minimised sheet and returns", mini.minimized && !mini.visible && maxi.visible, JSON.stringify([mini.order, maxi.order]));
+
+    // The setting, on open windows.
+    const off = await page.evaluate(async MOD => {
+      await game.settings.set(MOD, "detachButton", false);
+      const open = ql.look("hero").count;
+      await ql.sheets.hero().close(); await ql.sheets.hero().render({ force: true });
+      const opened = ql.look("hero").count;
+      await game.settings.set(MOD, "detachButton", true);
+      return { open, opened, on: ql.look("hero").count };
+    }, MOD);
+    check("turning the setting off removes the button at once, and turning it on brings it back", off.open === 0 && off.opened === 0 && off.on === 1, JSON.stringify(off));
+
+    const dialog = await page.evaluate(async () => {
+      const d = new foundry.applications.api.DialogV2({ window: { title: "CL Dialog" }, content: "?", buttons: [{ action: "ok", label: "OK", default: true }] });
+      await d.render({ force: true });
+      const n = d.element.querySelectorAll(".gsql-detach").length;
+      await d.close();
+      return n;
+    });
+    check("a yes/no style dialog gets no button", dialog === 0, `${dialog}`);
+
+    // A blocked pop-up: Foundry says so, and the sheet stays usable where it is.
+    phase = "blocked";
+    const kept = errors.length;
+    await page.evaluate(() => { window.realOpen = window.open; window.open = () => null; });
+    await page.click(await selector("hero"));
+    await wait(1500);
+    const blocked = await page.evaluate(() => { window.open = window.realOpen; return { ...ql.look("hero"), warned: [...document.querySelectorAll("#notifications .notification")].map(n => n.textContent.trim()).join(" | ") }; });
+    // Foundry reports the refusal as an uncaught error of its own.
+    const own = errors.splice(kept).filter(e => /condition-labels/.test(e));
+    errors.push(...own);
+    check("with pop-ups blocked the sheet stays put, Foundry says why, and the button is unchanged", !blocked.out && blocked.action === "detach" && /popup|pop-up/i.test(blocked.warned) && !own.length, JSON.stringify(blocked));
+    check("with pop-ups blocked the sheet keeps its X", blocked.x, JSON.stringify(blocked.order));
+    await closeSheet("hero");
+    await page.evaluate(async () => { for ( const j of game.journal.filter(j => j.name.startsWith("CL ")) ) await j.delete(); });
+    await setModules(false);
+  }
 
   check("no deprecated Foundry API used by the module", deprecations.size === 0, [...deprecations].join("\n"));
   check("no page errors", errors.length === 0, errors.join("\n"));

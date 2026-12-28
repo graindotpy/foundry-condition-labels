@@ -1,8 +1,8 @@
 {
   "id": "grainserver-condition-labels",
-  "title": "[Grainserver] Condition Labels",
-  "description": "Shows each condition's name next to its icon in the token right-click conditions panel, so you can see what you're applying.",
-  "version": "0.4.0",
+  "title": "[Grainserver] Quality of Life",
+  "description": "Small improvements to Foundry's own screens: named, searchable conditions when you right-click a token, and a one-click button that moves a window to another monitor.",
+  "version": "0.5.0",
   "authors": [{ "name": "graindotpy" }],
   "compatibility": { "minimum": "13", "verified": "14.371", "maximum": "14" },
   "esmodules": ["scripts/main.mjs"],

@@ -1,5 +1,5 @@
 /**
- * Pure helpers for [Grainserver] Condition Labels (no Foundry globals, so they can be unit tested).
+ * Pure helpers for the condition names (no Foundry globals, so they can be unit tested).
  */
 
 /**

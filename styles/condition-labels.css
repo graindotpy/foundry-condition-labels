@@ -1,4 +1,4 @@
-/* [Grainserver] Condition Labels: the token HUD status palette as a labelled list.
+/* [Grainserver] Quality of Life: the token HUD status palette as a labelled list.
    Extra .palette / .gscl classes keep these rules ahead of core, dnd5e and Token HUD Scaler,
    while the icon size itself is left to them. */
 #token-hud .palette.status-effects.gscl {
