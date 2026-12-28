@@ -720,25 +720,38 @@ try {
     const sweep = async () => {
       await page.mouse.move(5, 500);
       await page.hover(await selector("hero"));
-      await wait(1000);
+      await wait(2200);
       return look("hero");
     };
     const mended = await sweep();
     check("after a blocked pop-up the sheet gets its X back", mended.x && mended.count === 1, JSON.stringify({ before: blocked.order, after: mended.order }));
     const kept2 = errors.length;
+    await page.mouse.move(5, 500);
     await page.evaluate(async () => { window.open = () => null; await ql.sheets.hero().detachWindow().catch(() => {}); });
     await wait(1500);
-    await page.evaluate(() => { window.open = window.realOpen; });
+    const missing = await page.evaluate(() => { window.open = window.realOpen; return ql.look("hero"); });
     errors.push(...errors.splice(kept2).filter(e => /condition-labels/.test(e)));
     const mended2 = await sweep();
-    check("the same when it was blocked from Foundry's own menu", mended2.x, JSON.stringify(mended2.order));
+    check("the same when the window was sent out without the button", !missing.x && mended2.x, JSON.stringify([missing.order, mended2.order]));
+    await page.evaluate(() => {
+      const header = ql.sheets.hero().element.querySelector(".window-header");
+      window.race = { hidden: false };
+      const nudge = () => {
+        header.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+        const x = header.querySelector('[data-action="close"]');
+        if ( header.ownerDocument === document && !x.getBoundingClientRect().width ) window.race.hidden = true;
+      };
+      new MutationObserver(nudge).observe(header, { attributes: true, subtree: true });
+    });
     const [again] = await Promise.all([page.waitForEvent("popup"), page.click(await selector("hero"))]);
-    await wait(1500);
+    await wait(2500);
     const out = await look("hero");
     await page.evaluate(() => ql.sheets.hero().attachWindow());
     await wait(1500);
     const home = await look("hero");
-    check("once pop-ups are allowed the button works again", out.out && !out.x && home.x && again.isClosed(), JSON.stringify([out.action, home.order]));
+    const raced = await page.evaluate(() => window.race.hidden);
+    check("once pop-ups are allowed the button works again", out.out && home.x && again.isClosed(), JSON.stringify([out.action, home.order]));
+    check("moving the pointer while the window is on its way out doesn't give it a second X", !out.x, JSON.stringify({ raced, x: out.x }));
     await closeSheet("hero");
     await page.evaluate(async () => { for ( const j of game.journal.filter(j => j.name.startsWith("CL ")) ) await j.delete(); });
     await setModules(false);

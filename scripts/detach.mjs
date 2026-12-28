@@ -49,19 +49,27 @@ export function lostItsX(app) {
   return !app.window.windowId && !!close && (close.hidden || close.classList.contains("hidden"));
 }
 
+/** Longer than a window takes to move out. */
+const MOVE_TIME = 1500;
 const repairing = new WeakSet();
 
 /**
  * Foundry hides the X just before it moves a window out, and leaves it hidden when the browser blocks the pop-up
- * (14.371, from its own menu too). Drawing the title bar again puts that right. The redraw waits in line behind a move
- * that is still going on, so it does no harm to one that succeeds. Tried once per loss: an X that stays hidden is
- * hidden on purpose.
+ * (14.371, from its own menu too; this can go once Foundry fixes it). Give a move that is still going on time to finish,
+ * and if the window is still here, have Foundry work out its title bar again. The content is not redrawn.
  */
-async function restoreX(app) {
-  if ( !lostItsX(app) ) { repairing.delete(app); return; }
-  if ( repairing.has(app) || !app.rendered ) return;
+function restoreX(app) {
+  if ( repairing.has(app) || !lostItsX(app) ) return;
   repairing.add(app);
-  await app.render({ window: {} });
+  setTimeout(() => {
+    repairing.delete(app);
+    if ( !app.rendered || !lostItsX(app) ) return;
+    try {
+      app._updateFrame({ window: {} });
+    } catch(err) {
+      console.error("grainserver-condition-labels | could not bring back the window's X", err);
+    }
+  }, MOVE_TIME);
 }
 
 /**
